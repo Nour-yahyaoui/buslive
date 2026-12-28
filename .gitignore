@@ -16,13 +16,13 @@ apps/api/src/generated/
 .env
 .env.*
 !.env.example
-# Clés Firebase (phase 8) : compte de service de l'API, configuration Android de l'app
+# Clés Firebase : compte de service de l'API, configuration Android et iOS de l'app
 secrets/
 *service-account*.json
 google-services.json
 GoogleService-Info.plist
 
-# Expo / React Native (phase 4)
+# Expo / React Native
 .expo/
 expo-env.d.ts
 web-build/
@@ -37,8 +37,6 @@ ios/
 *.p8
 *.p12
 *.mobileprovision
-google-services.json
-GoogleService-Info.plist
 
 # Logs et fichiers système
 *.log
@@ -53,8 +51,9 @@ Thumbs.db
 !.vscode/extensions.json
 !.vscode/settings.json
 
-# Réglages locaux de l'assistant de code
-.claude/settings.local.json
+# Fichiers locaux de l'assistant de code (restent sur le poste, jamais dans le dépôt)
+.claude/
+CLAUDE.md
 
 # Déploiement : sauvegardes de la base (sur le serveur seulement)
 deploy/backups/
