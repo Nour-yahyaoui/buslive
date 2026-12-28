@@ -1,9 +1,38 @@
-import { productionWarnings, validateEnv } from './env.schema';
+import { estimatedEntropyBits, productionWarnings, validateEnv } from './env.schema';
 
 const validEnv = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/buslive?schema=public',
   JWT_ACCESS_SECRET: 'x'.repeat(32),
 };
+
+/**
+ * Valeur de test au format de « openssl rand -hex 32 » (64 caractères
+ * hexadécimaux). Elle ne sert nulle part ailleurs : ce n'est pas un secret.
+ */
+const HEX_SECRET = '553dfdfe0593c076e05870f4d43fccf3ea6b36a1d61e2c5cccd1423812e5a83e';
+
+/** Configuration de production valide (secret assez imprévisible). */
+const productionEnv = { ...validEnv, NODE_ENV: 'production', JWT_ACCESS_SECRET: HEX_SECRET };
+
+describe('estimatedEntropyBits', () => {
+  it('vaut 0 pour une chaîne vide ou un seul caractère répété', () => {
+    expect(estimatedEntropyBits('')).toBe(0);
+    expect(estimatedEntropyBits('a'.repeat(32))).toBe(0);
+  });
+
+  it('longueur × entropie de Shannon par caractère', () => {
+    // Deux caractères équiprobables : 1 bit par caractère.
+    expect(estimatedEntropyBits('ab'.repeat(16))).toBeCloseTo(32);
+    // Seize caractères équiprobables : 4 bits par caractère.
+    expect(estimatedEntropyBits('0123456789abcdef'.repeat(4))).toBeCloseTo(256);
+  });
+
+  it('openssl rand -hex 32 donne environ 250 bits', () => {
+    const bits = estimatedEntropyBits(HEX_SECRET);
+    expect(bits).toBeGreaterThan(220);
+    expect(bits).toBeLessThanOrEqual(256);
+  });
+});
 
 describe('validateEnv', () => {
   it('applique les valeurs par défaut', () => {
@@ -57,6 +86,25 @@ describe('validateEnv', () => {
     ).toThrow(/valeur d’exemple/);
   });
 
+  it('refuse en production un secret de 32 caractères mais prévisible (32 fois « a »)', () => {
+    expect(() => validateEnv({ ...productionEnv, JWT_ACCESS_SECRET: 'a'.repeat(32) })).toThrow(
+      'JWT_ACCESS_SECRET trop prévisible : génère-le avec « openssl rand -hex 32 ».',
+    );
+  });
+
+  it('accepte en production un secret de 64 caractères hexadécimaux (openssl rand -hex 32)', () => {
+    expect(validateEnv(productionEnv).JWT_ACCESS_SECRET).toBe(HEX_SECRET);
+  });
+
+  it('n’exige pas cette imprévisibilité en développement ni dans les tests', () => {
+    expect(validateEnv({ ...validEnv, JWT_ACCESS_SECRET: 'a'.repeat(32) }).NODE_ENV).toBe(
+      'development',
+    );
+    expect(
+      validateEnv({ ...validEnv, NODE_ENV: 'test', JWT_ACCESS_SECRET: 'a'.repeat(32) }).NODE_ENV,
+    ).toBe('test');
+  });
+
   it('envoie les notifications dans la console par défaut (sans Firebase)', () => {
     expect(validateEnv(validEnv).PUSH_PROVIDER).toBe('log');
   });
@@ -75,28 +123,19 @@ describe('validateEnv', () => {
   });
 
   it('refuse le mode « memory » (tests) en production', () => {
-    expect(() =>
-      validateEnv({ ...validEnv, NODE_ENV: 'production', PUSH_PROVIDER: 'memory' }),
-    ).toThrow(/PUSH_PROVIDER/);
+    expect(() => validateEnv({ ...productionEnv, PUSH_PROVIDER: 'memory' })).toThrow(
+      /PUSH_PROVIDER/,
+    );
   });
 
   it('refuse des origines non https en production', () => {
     expect(() =>
-      validateEnv({
-        ...validEnv,
-        NODE_ENV: 'production',
-        JWT_ACCESS_SECRET: 'x'.repeat(40),
-        CORS_ORIGINS: 'http://admin.buslive.tn',
-      }),
+      validateEnv({ ...productionEnv, CORS_ORIGINS: 'http://admin.buslive.tn' }),
     ).toThrow(/https/);
   });
 
   it('avertit des réglages déconseillés en production', () => {
-    const env = validateEnv({
-      ...validEnv,
-      NODE_ENV: 'production',
-      CORS_ORIGINS: 'https://buslive.tn',
-    });
+    const env = validateEnv({ ...productionEnv, CORS_ORIGINS: 'https://buslive.tn' });
     expect(productionWarnings(env)).toHaveLength(4);
     expect(
       productionWarnings({

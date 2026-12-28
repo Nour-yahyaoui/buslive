@@ -65,13 +65,25 @@ export class TrustService implements OnModuleInit {
     await tx.trustEvent.create({ data: { userId, delta, reason, reportId } });
   }
 
-  /** Récompense d'un partage mené à bien, au plus 3 fois par jour (jour de Tunis). */
+  /**
+   * Récompense d'un partage mené à bien, au plus 3 fois par jour (jour de Tunis).
+   * Tout se passe dans UNE transaction, ligne de l'utilisateur verrouillée
+   * AVANT de compter : deux récompenses simultanées passent l'une après
+   * l'autre, et la seconde voit la première dans son compte (sinon les deux
+   * liraient « 2 » et la limite serait dépassée).
+   */
   async rewardSharing(userId: string, now = new Date()): Promise<void> {
-    const rewardedToday = await this.prisma.trustEvent.count({
-      where: { userId, reason: 'SHARING_COMPLETED', createdAt: { gte: startOfTunisDay(now) } },
+    await this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE
+      `;
+      if (!user) return; // compte supprimé entre-temps
+      const rewardedToday = await tx.trustEvent.count({
+        where: { userId, reason: 'SHARING_COMPLETED', createdAt: { gte: startOfTunisDay(now) } },
+      });
+      if (rewardedToday >= TRUST_RULES.maxRewardedSharingsPerDay) return;
+      await this.award(tx, userId, 'SHARING_COMPLETED');
     });
-    if (rewardedToday >= TRUST_RULES.maxRewardedSharingsPerDay) return;
-    await this.prisma.$transaction((tx) => this.award(tx, userId, 'SHARING_COMPLETED'));
   }
 
   /** Score, niveau, poids et derniers mouvements de points de l'utilisateur. */

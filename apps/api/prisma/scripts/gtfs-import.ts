@@ -1,8 +1,10 @@
 // Import d'un réseau au format GTFS :
-//   pnpm --filter @buslive/api gtfs:import <dossier> --governorate TN-53 [--prefix srt-] [--line-type URBAN] [--apply]
+//   pnpm --filter @buslive/api gtfs:import <dossier> --governorate TN-53 [--prefix srt-] [--line-type URBAN] [--replace-lines] [--apply]
 //
 // Sans --apply : essai à blanc (vérifie tout, affiche ce qui serait créé ou mis
 // à jour, n'écrit RIEN). Avec --apply : tout est écrit en une transaction.
+// --replace-lines : autorise à remplacer une ligne existante du même numéro qui
+// n'a pas été importée avec ce préfixe (sinon l'import est refusé).
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -28,7 +30,7 @@ async function main(): Promise<void> {
   const lineType = LineTypeSchema.safeParse(option(args, 'line-type') ?? 'URBAN');
   if (!folder || folder.startsWith('--') || !governorateCode || !lineType.success) {
     throw new Error(
-      'Usage : gtfs:import <dossier> --governorate TN-53 [--prefix srt-] [--line-type URBAN|SUBURBAN|INTERCITY] [--apply]',
+      'Usage : gtfs:import <dossier> --governorate TN-53 [--prefix srt-] [--line-type URBAN|SUBURBAN|INTERCITY] [--replace-lines] [--apply]',
     );
   }
   const files = Object.fromEntries(
@@ -47,7 +49,11 @@ async function main(): Promise<void> {
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
   try {
     const dryRun = !args.includes('--apply');
-    const summary = await applyImportPlan(prisma, plan, { governorateCode, dryRun });
+    const summary = await applyImportPlan(prisma, plan, {
+      governorateCode,
+      dryRun,
+      replaceLines: args.includes('--replace-lines'),
+    });
     console.log(dryRun ? 'ESSAI À BLANC (rien n’a été écrit) :' : 'IMPORT TERMINÉ :');
     const row = (counts: { created: number; updated: number }) => ({
       créés: counts.created,
@@ -59,6 +65,11 @@ async function main(): Promise<void> {
       lignes: row(summary.lines),
     });
     console.log(`Exploitants : ${summary.operators} · départs : ${summary.departures}`);
+    if (summary.replacedLines.length > 0) {
+      console.warn(
+        `⚠ Lignes remplacées (non importées avec ce préfixe) : ${summary.replacedLines.join(', ')}`,
+      );
+    }
     if (dryRun) console.log('Pour importer pour de bon, relancer avec --apply.');
   } finally {
     await prisma.$disconnect();

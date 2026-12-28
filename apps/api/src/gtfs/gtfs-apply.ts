@@ -7,6 +7,51 @@ export interface ImportSummary {
   calendars: { created: number; updated: number };
   lines: { created: number; updated: number };
   departures: number;
+  /** Lignes existantes non importées avec ce préfixe, remplacées (--replace-lines). */
+  replacedLines: string[];
+}
+
+/**
+ * Import refusé : il remplacerait des lignes existantes qui ne viennent pas
+ * d'un import avec ce préfixe (saisies à la main, données de démonstration,
+ * autre réseau). Le numéro de ligne n'est pas préfixé : sans cette sécurité, la
+ * ligne « 10 » d'un flux écraserait en silence la ligne « 10 » du gouvernorat.
+ */
+export class GtfsLineConflictError extends Error {
+  constructor(
+    readonly codes: string[],
+    governorateCode: string,
+    prefix: string,
+  ) {
+    super(
+      `Import refusé : ligne(s) déjà présente(s) dans ${governorateCode} et non importée(s) ` +
+        `avec le préfixe « ${prefix} » : ${codes.join(', ')}. L'import les remplacerait. ` +
+        `Relance avec --replace-lines pour les remplacer volontairement.`,
+    );
+    this.name = 'GtfsLineConflictError';
+  }
+}
+
+/**
+ * Codes des lignes existantes qu'un import avec « prefix » n'a pas le droit de
+ * remplacer sans --replace-lines. Le modèle ne garde pas l'origine d'une ligne :
+ * une ligne est reconnue comme importée avec ce préfixe si elle dessert au moins
+ * un arrêt et que TOUS ses arrêts ont un code qui commence par ce préfixe (les
+ * arrêts importés, eux, sont préfixés). Sans préfixe, rien ne le prouve : toute
+ * ligne existante est un conflit.
+ */
+export function findLineConflicts(
+  existing: { code: string; stopCodes: string[] }[],
+  prefix: string,
+): string[] {
+  return existing
+    .filter(
+      (line) =>
+        prefix === '' ||
+        line.stopCodes.length === 0 ||
+        !line.stopCodes.every((code) => code.startsWith(prefix)),
+    )
+    .map((line) => line.code);
 }
 
 /**
@@ -14,11 +59,13 @@ export interface ImportSummary {
  * d'erreur, rien n'est modifié. Idempotent (comme le seed) : chaque élément est
  * retrouvé par son code ; les arrêts d'un parcours et ses départs sont remplacés.
  * Avec dryRun, rien n'est écrit : seul le décompte (créés / mis à jour) est fait.
+ * Une ligne existante qui ne vient pas d'un import avec le même préfixe n'est
+ * remplacée qu'avec replaceLines (sinon GtfsLineConflictError, même à blanc).
  */
 export async function applyImportPlan(
   prisma: PrismaClient,
   plan: ImportPlan,
-  options: { governorateCode: string; dryRun: boolean },
+  options: { governorateCode: string; dryRun: boolean; replaceLines?: boolean },
 ): Promise<ImportSummary> {
   const governorate = await prisma.governorate.findUnique({
     where: { code: options.governorateCode },
@@ -41,14 +88,24 @@ export async function applyImportPlan(
       })
     ).map((c) => c.code),
   );
-  const existingLines = new Set(
-    (
-      await prisma.line.findMany({
-        where: { governorateId: governorate.id, code: { in: plan.lines.map((l) => l.code) } },
-        select: { code: true },
-      })
-    ).map((l) => l.code),
+  const linesInBase = await prisma.line.findMany({
+    where: { governorateId: governorate.id, code: { in: plan.lines.map((l) => l.code) } },
+    select: {
+      code: true,
+      directions: { select: { stops: { select: { stop: { select: { code: true } } } } } },
+    },
+  });
+  const existingLines = new Set(linesInBase.map((l) => l.code));
+  const conflicts = findLineConflicts(
+    linesInBase.map((line) => ({
+      code: line.code,
+      stopCodes: line.directions.flatMap((d) => d.stops.map((s) => s.stop.code)),
+    })),
+    plan.prefix,
   );
+  if (conflicts.length > 0 && !options.replaceLines) {
+    throw new GtfsLineConflictError(conflicts, options.governorateCode, plan.prefix);
+  }
   const count = (codes: string[], existing: Set<string>) => ({
     created: codes.filter((code) => !existing.has(code)).length,
     updated: codes.filter((code) => existing.has(code)).length,
@@ -71,6 +128,7 @@ export async function applyImportPlan(
       (sum, line) => sum + line.directions.reduce((s, d) => s + d.departures.length, 0),
       0,
     ),
+    replacedLines: conflicts,
   };
   if (options.dryRun) return summary;
 

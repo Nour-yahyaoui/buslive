@@ -70,7 +70,16 @@ cible, et précise ce qui existe déjà.
    distance au tracé et intervalle minimal.
 3. La position est projetée sur le tracé, puis convertie en « minutes depuis le
    terminus » grâce aux temps de trajet entre arrêts. Le temps d'arrivée à un
-   arrêt vaut alors : temps de l'arrêt − progression du bus.
+   arrêt vaut alors : temps de l'arrêt − progression du bus. Après la première
+   position, la projection ne cherche que dans la portion que le bus a pu
+   parcourir (de 30 m en arrière à vitesse maximale + 300 m en avant) : sur un
+   aller-retour par la même rue ou une boucle, le bus ne saute pas sur la voie
+   d'en face. Son avancement ne recule jamais. Pour la première position, à
+   20 m près, le début du parcours l'emporte (boucle dont le départ et
+   l'arrivée se confondent). Après 3 positions refusées « hors fenêtre » de
+   suite (sur le tracé, mais pas là où le bus a pu aller), la dernière position
+   est jugée mal placée : la suivante est cherchée sur tout le tracé, sans
+   annoncer de passage aux arrêts pour ce saut.
 4. Les passagers proches sur le même sens forment un seul bus. Le score de
    confiance (phase 7) pondérera leurs positions.
 5. Les bus sont diffusés par Socket.io dans la room de la ligne, au plus toutes
@@ -84,15 +93,17 @@ cible, et précise ce qui existe déjà.
 
 ```
  signalement (poids de l'auteur) ──┐
- votes des passagers (leur poids) ─┼─▶ poids « pour » ≥ 3        → CONFIRMÉ (+10 auteur)
- preuve automatique (poids 3) ─────┘   « contre » ≥ « pour » + 2 → DÉMENTI  (−15 auteur)
-   (bus en direct passé à l'arrêt)     sinon, à l'échéance       → EXPIRÉ   (0)
+ votes des passagers (leur poids) ─┼─▶ poids « pour » ≥ 3 et un avis
+ preuve automatique (poids 3) ─────┘   indépendant de l'auteur   → CONFIRMÉ (+10 auteur)
+   (bus en direct passé à l'arrêt)     « contre » ≥ « pour » + 2 → DÉMENTI  (−15 auteur)
+                                       sinon, à l'échéance       → EXPIRÉ   (0)
 ```
 
 - **Types** : pas venu, bus passé, plein, retard, panne, arrêt déplacé. Il n'y a
   pas de texte libre.
-- **Poids d'un avis** : 1 + score/50, entre 0,25 et 3. Un expert peut confirmer
-  seul ; un nouvel utilisateur non.
+- **Poids d'un avis** : 1 + score/50, entre 0,25 et 3. Personne ne confirme
+  seul, même un expert : il faut au moins un « pour » d'un autre passager ou
+  une preuve automatique « bus passé ». Un « contre » ne confirme jamais.
 - **Points** : +10 pour un signalement confirmé, −15 pour un démenti, +2 pour
   un vote juste, −3 pour un vote contredit, +2 pour un partage mené à bien
   (3 fois par jour au plus). L'historique est dans `trust_events`.
@@ -217,7 +228,10 @@ trouvées par PostGIS, comme les arrêts. Elles seront modérées en phase 10.
   session est vérifiée (CSRF), et seul un modérateur obtient une session. Les
   routes de l'app mobile n'ont pas changé.
 - **Journal de modération** : en ajout seul (un trigger PostgreSQL refuse toute
-  modification ou suppression). Il garde les valeurs avant et après.
+  modification ou suppression). Il garde les valeurs avant et après, et le nom
+  du modérateur (`details.moderatorName`). Seule exception permise par le
+  trigger : quand un ancien modérateur supprime son compte, `moderator_id`
+  passe à NULL (rien d'autre ne change), et le journal affiche le nom gardé.
 - **Suspension** : connexion refusée et sessions révoquées. Un modérateur ne
   peut agir que sur un compte de rôle inférieur au sien.
 - **Arrêts proposés** : créés avec le statut `PENDING`, donc invisibles (filtres

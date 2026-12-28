@@ -49,7 +49,8 @@ export default function LinesScreen() {
     );
   }
 
-  if (error) {
+  // Erreur SANS données : avec une liste en cache (hors ligne), on la garde affichée.
+  if (error && !data) {
     return (
       <Screen>
         <EmptyState

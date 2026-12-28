@@ -159,6 +159,15 @@ function SignedInAlerts() {
             </>
           ) : notifications.isPending ? (
             <ActivityIndicator color={colors.text} accessibilityLabel={t('common.loading')} />
+          ) : notifications.error && !notifications.data ? (
+            <>
+              <AppText color="notCame">{t('alerts.notificationsError')}</AppText>
+              <Button
+                label={t('common.retry')}
+                variant="secondary"
+                onPress={() => void notifications.refetch()}
+              />
+            </>
           ) : (
             <AppText color="textMuted">{t('alerts.noNotifications')}</AppText>
           )}

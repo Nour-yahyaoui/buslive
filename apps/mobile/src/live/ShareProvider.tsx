@@ -13,6 +13,8 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAuth } from '@/auth/AuthProvider';
+
 import { endLiveSession, sendPositions, startLiveSession } from './api';
 import { isBackgroundSharingRunning, LOCATION_TASK, stopBackgroundUpdates } from './backgroundTask';
 import { isExpoGo } from './environment';
@@ -63,6 +65,7 @@ export class LocationPermissionError extends Error {}
  */
 export function ShareProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
+  const auth = useAuth();
   const [status, setStatus] = useState<ShareStatus>({ kind: 'idle' });
   const watcher = useRef<Location.LocationSubscription | null>(null);
   const buffer = useRef<Location.LocationObject[]>([]);
@@ -218,6 +221,22 @@ export function ShareProvider({ children }: { children: ReactNode }) {
     if (sharing) void endLiveSession(sharing.sessionId).catch(() => undefined);
     await finish('USER');
   }, [status, finish]);
+
+  // Déconnexion ou session expirée pendant un partage : on arrête tout sur le
+  // téléphone. Le mode « app ouverte » n'est suivi qu'ici (AuthProvider ne peut
+  // pas l'arrêter). Pas de DELETE au serveur : on n'est plus connecté (à la
+  // déconnexion volontaire, AuthProvider l'a déjà envoyé).
+  const signedOut = auth.state.status === 'signedOut';
+  const isSharing = status.kind === 'sharing';
+  useEffect(() => {
+    if (!signedOut || !isSharing) return;
+    void (async () => {
+      stopForegroundTracking();
+      await stopBackgroundUpdates();
+      await clearSharing();
+      setStatus({ kind: 'idle' });
+    })();
+  }, [signedOut, isSharing, stopForegroundTracking]);
 
   const dismiss = useCallback(() => setStatus({ kind: 'idle' }), []);
 

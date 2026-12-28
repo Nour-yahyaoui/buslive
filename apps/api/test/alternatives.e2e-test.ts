@@ -101,13 +101,25 @@ describe('Alternatives et partage de trajet (e2e)', () => {
       (await testApp.prisma.stop.findUniqueOrThrow({ where: { code } })).id;
     stops = { rejiche: await byCode('rejiche-centre'), centre: await byCode('ksour-essef-centre') };
 
-    for (const name of ['conducteur', 'passager', 'autre', 'sans-tel', 'voyageur']) {
+    for (const name of [
+      'conducteur',
+      'passager',
+      'autre',
+      'sans-tel',
+      'voyageur',
+      'chauffeur',
+      'client',
+      'client-bis',
+    ]) {
       tokens[name] = await registerUser(testApp, `${name}@example.tn`);
     }
     const phones: Record<string, string> = {
       conducteur: '22 123 456',
       passager: '0021698765432',
       autre: '+216 55 111 222',
+      chauffeur: '23 000 001',
+      client: '23 000 002',
+      'client-bis': '23 000 003',
     };
     for (const [name, phone] of Object.entries(phones)) {
       await http().patch('/api/v1/me').set(auth(name)).send({ phone }).expect(200);
@@ -331,6 +343,94 @@ describe('Alternatives et partage de trajet (e2e)', () => {
         .set(auth('autre'))
         .send({ reason: 'FAKE' })
         .expect(403);
+    });
+
+    // Comptes dédiés (chauffeur, client, client-bis) : les autres ont atteint
+    // leurs limites (3 trajets en cours, 5 publications par minute).
+    describe('demandes refaites et concurrence', () => {
+      const accept = (offerId: string, requestId: string) =>
+        http().post(`/api/v1/rides/${offerId}/requests/${requestId}/accept`).set(auth('chauffeur'));
+      const requestSeat = (offerId: string, user: string) =>
+        http().post(`/api/v1/rides/${offerId}/requests`).set(auth(user)).send({ seats: 1 });
+
+      it('demande → acceptation → annulation → nouvelle demande → acceptation : 2 notifications', async () => {
+        const trip = await offer('chauffeur', { departureAt: inMinutes(100) });
+        await requestSeat(trip.id, 'client').expect(201);
+        const requestId = (await detail('chauffeur', trip.id)).requests[0]!.id;
+        await accept(trip.id, requestId).expect(200);
+        await http()
+          .delete(`/api/v1/rides/${trip.id}/requests/mine`)
+          .set(auth('client'))
+          .expect(200);
+        await requestSeat(trip.id, 'client').expect(201);
+        // Même ligne de demande, réutilisée.
+        expect((await detail('chauffeur', trip.id)).requests.map((r) => r.id)).toEqual([requestId]);
+        await accept(trip.id, requestId).expect(200);
+
+        const accepted = await waitFor(async () => {
+          const list = await notificationsOf('client', 'RIDE_ACCEPTED');
+          return list.length >= 2 && list;
+        });
+        expect(accepted).toHaveLength(2);
+      });
+
+      it('deux demandes simultanées du même passager : 201 et 409, jamais 500', async () => {
+        const trip = await offer('chauffeur', { departureAt: inMinutes(110) });
+        const results = await Promise.all([
+          requestSeat(trip.id, 'client-bis'),
+          requestSeat(trip.id, 'client-bis'),
+        ]);
+        expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+        expect(
+          await testApp.prisma.rideRequest.count({
+            where: { offerId: trip.id, passengerId: await userId('client-bis') },
+          }),
+        ).toBe(1);
+      });
+
+      it('annonce annulée pendant la réponse du conducteur : 409', async () => {
+        const trip = await offer('chauffeur', { departureAt: inMinutes(120) });
+        await requestSeat(trip.id, 'client').expect(201);
+        const requestId = (await detail('chauffeur', trip.id)).requests[0]!.id;
+
+        // Une autre transaction tient le verrou de l'annonce : l'acceptation passe
+        // ses vérifications, puis attend le verrou ; l'annonce est annulée entre-temps.
+        let release!: () => void;
+        const released = new Promise<void>((resolve) => (release = resolve));
+        let markLocked!: () => void;
+        const locked = new Promise<void>((resolve) => (markLocked = resolve));
+        const holder = testApp.prisma.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT id FROM ride_offers WHERE id = ${trip.id}::uuid FOR UPDATE`;
+            markLocked();
+            await released;
+            await tx.rideOffer.update({
+              where: { id: trip.id },
+              data: { status: 'CANCELLED', cancelledAt: new Date() },
+            });
+          },
+          { timeout: 10_000 },
+        );
+        await locked;
+
+        const pending = accept(trip.id, requestId).then((response) => response);
+        // Attend que l'acceptation soit bloquée sur le verrou.
+        await waitFor(async () => {
+          const [row] = await testApp.prisma.$queryRaw<{ waiting: bigint }[]>`
+            SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted
+          `;
+          return Number(row?.waiting ?? 0) > 0;
+        });
+        release();
+        await holder;
+
+        const response = await pending;
+        expect(response.status).toBe(409);
+        expect(response.body.message).toBe('Ce trajet n’est plus ouvert.');
+        expect((await detail('chauffeur', trip.id)).requests[0]).toMatchObject({
+          status: 'PENDING',
+        });
+      });
     });
   });
 

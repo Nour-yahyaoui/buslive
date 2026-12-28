@@ -63,7 +63,7 @@ export class WebAuthController {
 
   @Post('login')
   @HttpCode(200)
-  @RateLimit()
+  @RateLimit({ by: 'ip' })
   @ApiOperation({ summary: 'Connexion au tableau de bord (modérateurs et administrateurs)' })
   @ApiBody({ schema: zodToOpenApi(LoginSchema) })
   async login(

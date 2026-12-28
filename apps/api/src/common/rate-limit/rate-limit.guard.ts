@@ -28,7 +28,9 @@ export interface RateLimitOptions {
  * - utilisateur connecté → PAR UTILISATEUR. Les opérateurs mobiles font souvent
  *   partager une même adresse IP à de nombreux abonnés (CGNAT) : une limite par
  *   IP bloquerait des passagers qui n'ont rien fait ;
- * - sinon (connexion, inscription) → par adresse IP, contre la force brute.
+ * - sinon, ou si la route le demande (@RateLimit({ by: 'ip' }) : connexion,
+ *   inscription) → par adresse IP, contre la force brute. Sur ces routes
+ *   publiques, un jeton envoyé quand même ne doit pas donner un compteur neuf.
  * Ce guard s'exécute APRÈS JwtAuthGuard (ordre des modules dans AppModule).
  */
 @Injectable()
@@ -53,7 +55,8 @@ export class RateLimitGuard implements CanActivate {
     const request = http.getRequest<Request & { user?: { id: string } }>();
     // Derrière un proxy (phase 11), il faudra activer « trust proxy » pour que
     // request.ip soit l'IP du client et non celle du proxy.
-    const who = request.user ? `user:${request.user.id}` : `ip:${request.ip ?? 'inconnue'}`;
+    const byIp = override.by === 'ip' || !request.user;
+    const who = byIp ? `ip:${request.ip ?? 'inconnue'}` : `user:${request.user!.id}`;
     const key = `${context.getClass().name}.${context.getHandler().name}:${who}`;
 
     const { count, resetAt } = this.store.hit(key, windowMs);

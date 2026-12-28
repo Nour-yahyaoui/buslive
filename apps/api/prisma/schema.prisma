@@ -475,6 +475,9 @@ model ReportVote {
   user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   /// Un seul vote par utilisateur et par signalement (plusieurs null autorisés).
+  // Une seule preuve LIVE par signalement : index unique PARTIEL
+  // report_votes_report_id_live_key, écrit à la main dans la migration
+  // 20261215120000_report_votes_live_unique (Prisma ne le décrit pas ici).
   @@unique([reportId, userId])
   @@map("report_votes")
 }
@@ -816,7 +819,8 @@ enum ModerationActionType {
 /// Journal des actions de modération : JAMAIS modifié ni effacé par l'application.
 model ModerationAction {
   id          String               @id @default(uuid()) @db.Uuid
-  moderatorId String               @map("moderator_id") @db.Uuid
+  /// null : le modérateur a supprimé son compte (son nom reste dans details.moderatorName).
+  moderatorId String?              @map("moderator_id") @db.Uuid
   type        ModerationActionType
   /// « report », « stop », « ride », « user », « governorate », « louage_station ».
   targetType  String               @map("target_type")
@@ -825,8 +829,10 @@ model ModerationAction {
   details     Json
   createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  /// Restrict : on ne peut pas supprimer un compte qui a modéré (le journal reste complet).
-  moderator User @relation(fields: [moderatorId], references: [id], onDelete: Restrict)
+  /// SetNull : un ancien modérateur peut supprimer son compte ; l'action reste au
+  /// journal, avec son nom (details.moderatorName). Le trigger « ajout seul »
+  /// n'autorise que ce passage à NULL (migration moderation_log_keeps_deleted_moderators).
+  moderator User? @relation(fields: [moderatorId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
   @@index([targetType, targetId])

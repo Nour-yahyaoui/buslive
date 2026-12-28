@@ -6,7 +6,7 @@ import type { LineDetail, LineSummary } from '@buslive/shared';
 import request from 'supertest';
 
 import { seed } from '../prisma/seed/seed';
-import { applyImportPlan } from '../src/gtfs/gtfs-apply';
+import { applyImportPlan, GtfsLineConflictError } from '../src/gtfs/gtfs-apply';
 import { buildImportPlan } from '../src/gtfs/gtfs-plan';
 import { createTestApp, resetDatabase, type TestApp } from './utils';
 
@@ -82,5 +82,43 @@ describe('Import GTFS (e2e)', () => {
       .query({ lat: 35.504, lng: 11.061, radius: 200 })
       .expect(200);
     expect(nearby.body[0]).toMatchObject({ nameFr: 'Hiboun', nameAr: 'هيبون' });
+  });
+
+  describe('ligne déjà présente, importée avec un autre préfixe', () => {
+    // Même flux, autre préfixe : la ligne G1 existe déjà, mais ses arrêts sont « srt-… ».
+    const otherPlan = buildImportPlan(files, { prefix: 'autre-', lineType: 'URBAN' });
+
+    it('refuse l’import (et déjà l’essai à blanc) sans --replace-lines, sans rien écrire', async () => {
+      for (const dryRun of [true, false]) {
+        const attempt = applyImportPlan(testApp.prisma, otherPlan, {
+          governorateCode: 'TN-53',
+          dryRun,
+        });
+        await expect(attempt).rejects.toBeInstanceOf(GtfsLineConflictError);
+        await expect(attempt).rejects.toThrow(/G1[\s\S]*--replace-lines/);
+      }
+      expect(await testApp.prisma.stop.count()).toBe(3);
+      const g1 = await testApp.prisma.lineStop.findMany({
+        where: { direction: { line: { code: 'G1' } } },
+        include: { stop: true },
+      });
+      expect(g1.every((ls) => ls.stop.code.startsWith('srt-'))).toBe(true);
+    });
+
+    it('avec --replace-lines : la ligne est remplacée, et signalée dans le bilan', async () => {
+      const summary = await applyImportPlan(testApp.prisma, otherPlan, {
+        governorateCode: 'TN-53',
+        dryRun: false,
+        replaceLines: true,
+      });
+      expect(summary.replacedLines).toEqual(['G1']);
+      expect(summary.lines).toEqual({ created: 0, updated: 1 });
+      const g1 = await testApp.prisma.lineStop.findMany({
+        where: { direction: { line: { code: 'G1' } } },
+        include: { stop: true },
+      });
+      expect(g1.length).toBeGreaterThan(0);
+      expect(g1.every((ls) => ls.stop.code.startsWith('autre-'))).toBe(true);
+    });
   });
 });

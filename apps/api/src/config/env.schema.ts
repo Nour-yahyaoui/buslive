@@ -1,5 +1,31 @@
 import { z } from 'zod';
 
+/** Imprévisibilité minimale du secret JWT en production (128 bits, comme une clé AES-128). */
+const MIN_JWT_SECRET_ENTROPY_BITS = 128;
+
+/**
+ * Estimation de l'imprévisibilité d'un secret, en bits : longueur × entropie de
+ * Shannon par caractère (calculée sur la fréquence des caractères du secret).
+ *   - « aaaa…a » (32 fois) → 0 bit ;
+ *   - « openssl rand -hex 32 » (64 caractères hexadécimaux) → environ 250 bits.
+ * C'est une borne HAUTE grossière : elle repère les secrets manifestement faibles
+ * (un caractère répété, peu de caractères différents), pas un mot de passe
+ * connu ni un motif répété comme « abcdabcd… ». Le bon réflexe reste de le
+ * générer avec openssl.
+ */
+export function estimatedEntropyBits(secret: string): number {
+  if (secret.length === 0) return 0;
+  const counts = new Map<string, number>();
+  for (const char of secret) counts.set(char, (counts.get(char) ?? 0) + 1);
+  const length = [...secret].length;
+  let bitsPerChar = 0;
+  for (const count of counts.values()) {
+    const p = count / length;
+    bitsPerChar -= p * Math.log2(p);
+  }
+  return length * bitsPerChar;
+}
+
 /**
  * Variables d'environnement de l'API, validées au démarrage.
  * Si une variable manque ou est invalide, l'API refuse de démarrer avec un
@@ -97,6 +123,17 @@ export const envSchema = z
         code: 'custom',
         path: ['JWT_ACCESS_SECRET'],
         message: 'JWT_ACCESS_SECRET contient encore la valeur d’exemple.',
+      });
+    }
+    // 32 caractères ne suffisent pas : « aaaa…a » ou « 1234… » se devinent.
+    if (
+      env.NODE_ENV === 'production' &&
+      estimatedEntropyBits(env.JWT_ACCESS_SECRET) < MIN_JWT_SECRET_ENTROPY_BITS
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['JWT_ACCESS_SECRET'],
+        message: 'JWT_ACCESS_SECRET trop prévisible : génère-le avec « openssl rand -hex 32 ».',
       });
     }
   });

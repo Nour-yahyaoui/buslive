@@ -12,6 +12,9 @@ import {
 import * as authApi from '@/api/auth';
 import { deleteAccount as deleteAccountRequest } from '@/api/me';
 import { clearPersonalQueries } from '@/api/queryClient';
+import { endLiveSession } from '@/live/api';
+import { stopBackgroundUpdates } from '@/live/backgroundTask';
+import { clearSharing, loadSharing } from '@/live/sharingStore';
 import { unregisterThisDevice } from '@/notifications/push';
 
 import { session } from './session';
@@ -59,6 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register: async (input) => session.start(await authApi.register(input)),
       logout: async () => {
         // Avant d'oublier la session (il faut encore être connecté pour le faire).
+        await stopLocalSharing(true);
         await unregisterThisDevice();
         const refreshToken = await loadRefreshToken();
         await session.clear();
@@ -70,6 +74,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Le serveur supprime tout (sessions et téléphones compris) : il reste
         // seulement à oublier la session sur ce téléphone.
         await deleteAccountRequest(password);
+        // Le serveur a clos le partage avec le compte : on libère seulement le GPS.
+        await stopLocalSharing(false);
         await session.clear();
       },
     }),
@@ -77,6 +83,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+/** Attente maximale de la clôture du partage sur le serveur à la déconnexion (ms). */
+const END_SHARING_TIMEOUT_MS = 3000;
+
+/**
+ * Arrête le partage « Je suis dans le bus » de ce téléphone : localisation en
+ * arrière-plan et partage enregistré. Le mode « app ouverte » est arrêté par
+ * ShareProvider, qui réagit au passage à « déconnecté ».
+ *
+ * endOnServer : clôt aussi le partage sur le serveur (il faut encore être
+ * connecté). « Au mieux » : hors ligne ou en erreur, on n'attend pas plus de
+ * 3 s et le serveur le clora de lui-même (10 min sans position).
+ */
+async function stopLocalSharing(endOnServer: boolean): Promise<void> {
+  const sharing = await loadSharing();
+  if (!sharing) return;
+  if (endOnServer) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      endLiveSession(sharing.sessionId).catch(() => undefined),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, END_SHARING_TIMEOUT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+  }
+  await stopBackgroundUpdates();
+  await clearSharing();
 }
 
 export function useAuth(): AuthContextValue {

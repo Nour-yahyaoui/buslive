@@ -4,12 +4,13 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Linking, Pressable, StyleSheet, View } from 'react-native';
 import MapView, { Marker, type Region } from 'react-native-maps';
 
 import { fetchNearbyStops, queryKeys } from '@/api/network';
 import { AppText } from '@/components/AppText';
 import { BusMarker } from '@/components/BusMarker';
+import { Button } from '@/components/Button';
 import { NearbyStopRow } from '@/components/NearbyStopRow';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { StopMarker } from '@/components/StopMarker';
@@ -184,9 +185,17 @@ export default function MapScreen() {
 
       <View style={[styles.panel, { backgroundColor: colors.card, borderColor: colors.border }]}>
         {location.status === 'denied' ? (
-          <AppText variant="caption" color="textMuted">
-            {t('map.locationDenied')}
-          </AppText>
+          <>
+            <AppText variant="caption" color="textMuted">
+              {t('map.locationDenied')}
+            </AppText>
+            {/* Au retour des réglages, useUserLocation relit la permission. */}
+            <Button
+              label={t('common.openSettings')}
+              variant="secondary"
+              onPress={() => void Linking.openSettings()}
+            />
+          </>
         ) : null}
 
         {selectedStop ? (

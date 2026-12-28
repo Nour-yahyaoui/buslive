@@ -78,13 +78,23 @@ export function trustLevel(score: number): TrustLevel {
 /**
  * Décision sur un signalement à partir des poids cumulés.
  * null = pas encore de décision (on attend d'autres avis).
+ *
+ * Une confirmation exige toujours un avis INDÉPENDANT de l'auteur : au moins un
+ * « pour » d'un autre passager (confirmCount) ou une preuve automatique « bus
+ * passé » (liveConfirmed). Ainsi, personne ne confirme seul (même un expert, de
+ * poids 3), et un « contre » ne peut jamais faire confirmer un signalement.
  */
-export function resolveReport(weights: {
+export function resolveReport(report: {
   confirmWeight: number;
   denyWeight: number;
+  /** « Pour » des autres passagers (l'auteur n'en fait pas partie). */
+  confirmCount: number;
+  /** Une preuve automatique (bus en direct) confirme le signalement. */
+  liveConfirmed: boolean;
 }): 'CONFIRMED' | 'REJECTED' | null {
-  if (weights.denyWeight >= weights.confirmWeight + TRUST_RULES.rejectMargin) return 'REJECTED';
-  if (weights.confirmWeight >= TRUST_RULES.confirmThreshold) return 'CONFIRMED';
+  if (report.denyWeight >= report.confirmWeight + TRUST_RULES.rejectMargin) return 'REJECTED';
+  const independent = report.confirmCount >= 1 || report.liveConfirmed;
+  if (independent && report.confirmWeight >= TRUST_RULES.confirmThreshold) return 'CONFIRMED';
   return null;
 }
 
