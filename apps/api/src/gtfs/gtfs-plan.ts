@@ -78,6 +78,8 @@ export interface PlanLine {
 }
 
 export interface ImportPlan {
+  /** Préfixe utilisé pour les codes : sert aussi à reconnaître les lignes déjà importées. */
+  prefix: string;
   operators: { code: string; name: string }[];
   stops: PlanStop[];
   calendars: PlanCalendar[];
@@ -89,6 +91,18 @@ const REQUIRED_FILES = ['stops.txt', 'routes.txt', 'trips.txt', 'stop_times.txt'
 /** La Tunisie, avec une marge : une coordonnée hors de ce cadre est une erreur de saisie. */
 const TUNISIA = { minLat: 30, maxLat: 38, minLng: 7, maxLng: 12 };
 const DEFAULT_COLOR = '#0E7490';
+
+/** Coordonnées valides et situées dans le cadre de la Tunisie (arrêts, points de tracé). */
+function isInTunisiaBox(latitude: number, longitude: number): boolean {
+  return (
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= TUNISIA.minLat &&
+    latitude <= TUNISIA.maxLat &&
+    longitude >= TUNISIA.minLng &&
+    longitude <= TUNISIA.maxLng
+  );
+}
 
 /** « 07:30:00 » ou « 25:10:00 » (après minuit) → minutes depuis minuit. */
 export function gtfsTimeToMinutes(value: string): number | null {
@@ -146,14 +160,7 @@ export function buildImportPlan(files: Record<string, string>, options: GtfsOpti
       problems.push(`stops.txt : arrêt sans identifiant ou sans nom (${id || '?'})`);
       continue;
     }
-    if (
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude) ||
-      latitude < TUNISIA.minLat ||
-      latitude > TUNISIA.maxLat ||
-      longitude < TUNISIA.minLng ||
-      longitude > TUNISIA.maxLng
-    ) {
+    if (!isInTunisiaBox(latitude, longitude)) {
       problems.push(`stops.txt : coordonnées hors de Tunisie pour l'arrêt ${id}`);
       continue;
     }
@@ -201,12 +208,22 @@ export function buildImportPlan(files: Record<string, string>, options: GtfsOpti
   // --- Tracés --------------------------------------------------------------------------
   const shapes = new Map<string, { seq: number; point: GeoPoint }[]>();
   for (const row of table('shapes.txt')) {
-    const points = shapes.get(row.shape_id ?? '') ?? [];
-    points.push({
-      seq: Number(row.shape_pt_sequence),
-      point: { latitude: Number(row.shape_pt_lat), longitude: Number(row.shape_pt_lon) },
-    });
-    shapes.set(row.shape_id ?? '', points);
+    const latitude = Number(row.shape_pt_lat);
+    const longitude = Number(row.shape_pt_lon);
+    // Entier positif écrit en chiffres : Number('') vaut 0 et serait accepté sinon.
+    const sequence = /^\d+$/.test(row.shape_pt_sequence ?? '')
+      ? Number(row.shape_pt_sequence)
+      : null;
+    if (!row.shape_id || sequence === null || !isInTunisiaBox(latitude, longitude)) {
+      // Un point faux (« abc », 0, hors de Tunisie) fausserait la position des bus en direct.
+      problems.push(
+        `shapes.txt : point invalide (tracé ${row.shape_id || '?'}, séquence ${row.shape_pt_sequence || '?'})`,
+      );
+      continue;
+    }
+    const points = shapes.get(row.shape_id) ?? [];
+    points.push({ seq: sequence, point: { latitude, longitude } });
+    shapes.set(row.shape_id, points);
   }
 
   // --- Horaires des courses -----------------------------------------------------------
@@ -235,9 +252,20 @@ export function buildImportPlan(files: Record<string, string>, options: GtfsOpti
   }));
 
   const lines: PlanLine[] = [];
+  // Le code de ligne est unique dans un gouvernorat : deux routes au même
+  // route_short_name s'écraseraient l'une l'autre à l'import.
+  const routeByCode = new Map<string, string>();
   for (const route of table('routes.txt')) {
     const routeId = route.route_id ?? '';
     const code = route.route_short_name || routeId;
+    const other = routeByCode.get(code);
+    if (other !== undefined) {
+      problems.push(
+        `routes.txt : route_short_name « ${code} » en double (lignes ${other} et ${routeId})`,
+      );
+      continue;
+    }
+    routeByCode.set(code, routeId);
     const nameFr = route.route_long_name || code;
     const color = /^[0-9A-Fa-f]{6}$/.test(route.route_color ?? '')
       ? `#${route.route_color!.toUpperCase()}`
@@ -321,7 +349,14 @@ export function buildImportPlan(files: Record<string, string>, options: GtfsOpti
       const headsignAr = first.trip.trip_headsign
         ? arabic('trips', 'trip_headsign', first.trip.trip_id ?? '', first.trip.trip_headsign)
         : (lastStop?.nameAr ?? headsign);
-      const shapePoints = shapes.get(first.trip.shape_id ?? '');
+      const shapeId = first.trip.shape_id ?? '';
+      const shapePoints = shapes.get(shapeId)?.sort((a, b) => a.seq - b.seq);
+      // Un tracé d'un seul point ne permet pas de situer un bus : lignes droites.
+      if (shapePoints && shapePoints.length < 2) {
+        warnings.push(
+          `ligne ${code}, sens ${directionId}, tracé ${shapeId} : moins de 2 points, remplacé par des lignes droites entre arrêts.`,
+        );
+      }
 
       directions.push({
         direction: directionId === '0' ? 'OUTBOUND' : 'INBOUND',
@@ -332,7 +367,7 @@ export function buildImportPlan(files: Record<string, string>, options: GtfsOpti
         departures: [...departures.values()].sort(
           (a, b) => a.departureMinutes - b.departureMinutes,
         ),
-        shape: shapePoints ? shapePoints.sort((a, b) => a.seq - b.seq).map((p) => p.point) : null,
+        shape: shapePoints && shapePoints.length >= 2 ? shapePoints.map((p) => p.point) : null,
       });
     }
 
@@ -363,6 +398,7 @@ export function buildImportPlan(files: Record<string, string>, options: GtfsOpti
     warnings.push(`${unused} arrêt(s) desservi(s) par aucune course : non importé(s).`);
 
   return {
+    prefix: options.prefix,
     operators,
     stops: stops.filter((stop) => used.has(stop.code)),
     calendars: calendars.filter((calendar) =>

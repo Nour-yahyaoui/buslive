@@ -26,6 +26,12 @@ export interface ActiveSharer {
     distanceAlongMeters: number;
     progressMinutes: number;
   } | null;
+  /**
+   * Refus « hors fenêtre » consécutifs : la position est sur le tracé, mais pas
+   * dans la portion que le bus a pu parcourir depuis la dernière position. Au
+   * bout de 3, la dernière position est jugée mal placée (voir LiveService).
+   */
+  outOfWindowRefusals: number;
 }
 
 /**

@@ -2,9 +2,10 @@ import { RegisterSchema } from '@buslive/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable } from 'react-native';
+import { Linking, Pressable } from 'react-native';
 
 import { ApiError } from '@/api/errors';
+import { publicUrl } from '@/api/publicUrl';
 import { useAuth } from '@/auth/AuthProvider';
 import {
   authErrorMessage,
@@ -97,6 +98,17 @@ export default function RegisterScreen() {
         onPress={() => void onSubmit()}
         loading={submitting}
       />
+      <AppText variant="caption" color="textMuted" style={{ textAlign: 'center' }}>
+        {t('auth.privacyNotice')}
+      </AppText>
+      <Pressable
+        accessibilityRole="link"
+        onPress={() => void Linking.openURL(publicUrl(`/legal/privacy?lang=${currentLocale()}`))}
+      >
+        <AppText weight="medium" style={{ textAlign: 'center' }}>
+          {t('privacy.policy')}
+        </AppText>
+      </Pressable>
       <Pressable accessibilityRole="link" onPress={() => router.replace('/auth/login')}>
         <AppText weight="medium" style={{ textAlign: 'center' }}>
           {t('auth.haveAccount')}

@@ -52,7 +52,8 @@ export type ModerationActionType = z.infer<typeof ModerationActionTypeSchema>;
 export const ModerationActionSchema = z.object({
   id: z.uuid(),
   type: ModerationActionTypeSchema,
-  moderator: z.object({ id: z.uuid(), displayName: z.string() }),
+  /** null : le modérateur a supprimé son compte (son nom reste dans details.moderatorName). */
+  moderator: z.object({ id: z.uuid(), displayName: z.string() }).nullable(),
   /** Ce sur quoi porte l'action : « report », « stop », « user »… */
   targetType: z.string(),
   targetId: z.string(),

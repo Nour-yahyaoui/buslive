@@ -34,8 +34,9 @@ export class AuthController {
 
   @Post('register')
   @Public()
-  // Limitation des tentatives par adresse IP (RATE_LIMIT_* dans .env).
-  @RateLimit()
+  // Limitation des tentatives par adresse IP (RATE_LIMIT_* dans .env), même si
+  // un jeton est envoyé : sinon chaque compte aurait son propre compteur.
+  @RateLimit({ by: 'ip' })
   @ApiOperation({ summary: 'Créer un compte' })
   @ApiBody({ schema: zodToOpenApi(RegisterSchema) })
   @ApiConflictResponse({ description: 'Un compte existe déjà avec cet email.' })
@@ -50,7 +51,7 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @Public()
-  @RateLimit()
+  @RateLimit({ by: 'ip' })
   @ApiOperation({ summary: 'Se connecter' })
   @ApiBody({ schema: zodToOpenApi(LoginSchema) })
   @ApiUnauthorizedResponse({ description: 'Email ou mot de passe incorrect.' })

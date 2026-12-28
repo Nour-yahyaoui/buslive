@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet } from 'react-native';
+import { ActivityIndicator, StyleSheet } from 'react-native';
 
 import { queryKeys } from '@/api/network';
 import { fetchLineReports } from '@/api/reports';
 import { useNow } from '@/hooks/useNow';
 import { currentLocale } from '@/i18n';
 import { useReportUpdates } from '@/reports/useReportUpdates';
+import { useTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 
 import { AppText } from './AppText';
@@ -17,9 +18,10 @@ import { ReportCard } from './ReportCard';
 export function LineReportsSection({ lineId }: { lineId: string }) {
   const { t } = useTranslation();
   const locale = currentLocale();
+  const { colors } = useTheme();
   const now = useNow();
   useReportUpdates([lineId]);
-  const { data } = useQuery({
+  const { data, error, isPending } = useQuery({
     queryKey: queryKeys.lineReports(lineId),
     queryFn: () => fetchLineReports(lineId),
   });
@@ -28,7 +30,11 @@ export function LineReportsSection({ lineId }: { lineId: string }) {
   return (
     <Card style={styles.card}>
       <AppText variant="heading">{t('reports.title')}</AppText>
-      {reports.length === 0 ? (
+      {isPending ? (
+        <ActivityIndicator color={colors.text} accessibilityLabel={t('common.loading')} />
+      ) : error && !data ? (
+        <AppText color="notCame">{t('reports.loadError')}</AppText>
+      ) : reports.length === 0 ? (
         <AppText color="textMuted">{t('reports.none')}</AppText>
       ) : (
         reports.map((report) => <ReportCard key={report.id} report={report} locale={locale} />)

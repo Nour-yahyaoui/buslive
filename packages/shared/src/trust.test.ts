@@ -36,22 +36,53 @@ describe('trustLevel / clampScore', () => {
 });
 
 describe('resolveReport', () => {
+  /** Avis sans confirmation indépendante (seulement l'auteur, et d'éventuels « contre »). */
+  const alone = { confirmCount: 0, liveConfirmed: false };
+  /** Une confirmation d'un autre passager. */
+  const confirmedByOne = { confirmCount: 1, liveConfirmed: false };
+
   it('attend tant que les avis sont insuffisants', () => {
-    expect(resolveReport({ confirmWeight: 1, denyWeight: 0 })).toBeNull();
-    expect(resolveReport({ confirmWeight: 2, denyWeight: 3 })).toBeNull();
+    expect(resolveReport({ confirmWeight: 1, denyWeight: 0, ...alone })).toBeNull();
+    expect(resolveReport({ confirmWeight: 2, denyWeight: 3, ...confirmedByOne })).toBeNull();
   });
 
-  it('confirme à partir d’un poids « pour » de 3', () => {
-    expect(resolveReport({ confirmWeight: 3, denyWeight: 0 })).toBe('CONFIRMED');
+  it('confirme à partir d’un poids « pour » de 3 avec une confirmation indépendante', () => {
+    expect(resolveReport({ confirmWeight: 3, denyWeight: 0, ...confirmedByOne })).toBe('CONFIRMED');
+  });
+
+  it('une preuve automatique « bus passé » compte comme confirmation indépendante', () => {
+    const weight = voteWeight(0) + TRUST_RULES.liveEvidenceWeight;
+    expect(
+      resolveReport({ confirmWeight: weight, denyWeight: 0, confirmCount: 0, liveConfirmed: true }),
+    ).toBe('CONFIRMED');
   });
 
   it('dément quand les « contre » dépassent les « pour » de 2', () => {
-    expect(resolveReport({ confirmWeight: 1, denyWeight: 3 })).toBe('REJECTED');
+    expect(resolveReport({ confirmWeight: 1, denyWeight: 3, ...alone })).toBe('REJECTED');
   });
 
-  it('un nouvel utilisateur ne peut pas confirmer seul ; un expert le peut', () => {
-    expect(resolveReport({ confirmWeight: voteWeight(0), denyWeight: 0 })).toBeNull();
-    expect(resolveReport({ confirmWeight: voteWeight(100), denyWeight: 0 })).toBe('CONFIRMED');
+  it('personne ne confirme seul, même un expert', () => {
+    expect(resolveReport({ confirmWeight: voteWeight(0), denyWeight: 0, ...alone })).toBeNull();
+    expect(resolveReport({ confirmWeight: voteWeight(100), denyWeight: 0, ...alone })).toBeNull();
+  });
+
+  it('un « contre » ne confirme jamais le signalement d’un expert', () => {
+    // Vote « contre » d'un passager (poids 1) ou preuve automatique qui dément (poids 3).
+    expect(resolveReport({ confirmWeight: voteWeight(100), denyWeight: 1, ...alone })).toBeNull();
+    expect(
+      resolveReport({
+        confirmWeight: voteWeight(100),
+        denyWeight: TRUST_RULES.liveEvidenceWeight,
+        ...alone,
+      }),
+    ).toBeNull();
+  });
+
+  it('un expert confirmé par un nouvel utilisateur suffit', () => {
+    const weight = voteWeight(100) + voteWeight(0);
+    expect(resolveReport({ confirmWeight: weight, denyWeight: 0, ...confirmedByOne })).toBe(
+      'CONFIRMED',
+    );
   });
 });
 

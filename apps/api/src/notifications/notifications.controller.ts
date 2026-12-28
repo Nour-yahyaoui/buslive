@@ -36,6 +36,8 @@ export class NotificationsController {
   constructor(private readonly notifications: NotificationsService) {}
 
   @Post('push-devices')
+  // Un téléphone s'enregistre au démarrage de l'app : 5 par minute suffisent.
+  @RateLimit({ max: 5, windowSeconds: 60 })
   @HttpCode(204)
   @ApiOperation({ summary: 'Enregistrer ce téléphone pour les notifications push (jeton FCM)' })
   @ApiBody({ schema: zodToOpenApi(RegisterPushDeviceSchema) })
@@ -48,6 +50,7 @@ export class NotificationsController {
   }
 
   @Post('push-devices/unregister')
+  @RateLimit({ max: 5, windowSeconds: 60 })
   @HttpCode(204)
   @ApiOperation({ summary: 'Ne plus recevoir les notifications sur ce téléphone (déconnexion)' })
   @ApiBody({ schema: zodToOpenApi(UnregisterPushDeviceSchema) })
@@ -67,6 +70,7 @@ export class NotificationsController {
   }
 
   @Post('notifications/read')
+  @RateLimit({ max: 30, windowSeconds: 60 })
   @HttpCode(204)
   @ApiOperation({ summary: 'Marquer des notifications comme lues (toutes, sans « ids »)' })
   @ApiBody({ schema: zodToOpenApi(MarkNotificationsReadSchema) })

@@ -1,5 +1,6 @@
 import {
   ModerateReportSchema,
+  ModerationActionSchema,
   StopProposalInputSchema,
   UpdateStopSchema,
   UpsertLouageStationSchema,
@@ -90,5 +91,22 @@ describe('notification « arrêt proposé examiné »', () => {
         'ar',
       ).body,
     ).toContain('هيبون');
+  });
+});
+
+describe('ModerationActionSchema', () => {
+  const action = {
+    id: '3e4f5a6b-7c8d-4e9f-8a1b-2c3d4e5f6a7b',
+    type: 'REPORT_HIDDEN',
+    moderator: { id: '7b0f2c4e-8f43-4d8a-9e0b-3c1a2b4d5e6f', displayName: 'Inès' },
+    targetType: 'report',
+    targetId: '0b6a3c1e-5d4f-4a2b-8c9d-1e2f3a4b5c6d',
+    details: { moderatorName: 'Inès' },
+    createdAt: '2026-10-19T07:00:00.000Z',
+  };
+
+  it('accepte une action dont le modérateur a supprimé son compte (moderator null)', () => {
+    expect(ModerationActionSchema.safeParse(action).success).toBe(true);
+    expect(ModerationActionSchema.safeParse({ ...action, moderator: null }).success).toBe(true);
   });
 });

@@ -4,6 +4,9 @@
 module.exports = {
   preset: 'jest-expo',
   setupFiles: ['<rootDir>/jest.setup.cjs'],
+  // Cache froid (CI, premier lancement) : react-native charge ses composants à la demande,
+  // le premier affichage d'un écran les fait compiler par Babel pendant le test (> 5 s).
+  testTimeout: 30_000,
   testMatch: ['<rootDir>/src/**/*.test.{ts,tsx}'],
   // Alias « @/… » du tsconfig.
   moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },

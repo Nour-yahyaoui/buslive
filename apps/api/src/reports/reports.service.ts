@@ -278,29 +278,46 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Renvoie true si la preuve a été appliquée. */
+  /**
+   * Renvoie true si la preuve a été appliquée. Une seule preuve automatique par
+   * signalement : le signalement est verrouillé (FOR UPDATE) avant de chercher
+   * une preuve existante, et l'index unique partiel
+   * report_votes_report_id_live_key refuse un doublon (P2002) en dernier recours.
+   */
   private async applyEvidenceTo(report: Report, observation: Observation): Promise<boolean> {
     if (!evidenceMatches(report, observation.observedAt)) return false;
-    const existing = await this.prisma.reportVote.findFirst({
-      where: { reportId: report.id, source: 'LIVE' },
-    });
-    if (existing) return false;
-    const decision = await this.prisma.$transaction((tx) =>
-      this.addVote(
-        tx,
-        report,
-        {
-          userId: null,
-          source: 'LIVE',
-          // Un bus est passé : « pas venu » est faux, « bus passé » est vrai.
-          value: report.type === 'NOT_CAME' ? 'DENY' : 'CONFIRM',
-          weight: TRUST_RULES.liveEvidenceWeight,
-        },
-        observation.observedAt,
-      ),
-    );
-    this.announce(report.id, decision, observation.observedAt);
-    return true;
+    let result: { applied: boolean; decision: Decision | null };
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM reports WHERE id = ${report.id}::uuid FOR UPDATE`;
+        const existing = await tx.reportVote.findFirst({
+          where: { reportId: report.id, source: 'LIVE' },
+        });
+        if (existing) return { applied: false, decision: null };
+        const decision = await this.addVote(
+          tx,
+          report,
+          {
+            userId: null,
+            source: 'LIVE',
+            // Un bus est passé : « pas venu » est faux, « bus passé » est vrai.
+            value: report.type === 'NOT_CAME' ? 'DENY' : 'CONFIRM',
+            weight: TRUST_RULES.liveEvidenceWeight,
+          },
+          observation.observedAt,
+        );
+        return { applied: true, decision };
+      });
+    } catch (error) {
+      // Preuve déjà enregistrée par un autre traitement : rien à faire.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return false;
+      }
+      throw error;
+    }
+    // Après la transaction seulement : on n'annonce jamais une décision annulée.
+    if (result.applied) this.announce(report.id, result.decision, observation.observedAt);
+    return result.applied;
   }
 
   // --- Expiration -----------------------------------------------------------
@@ -338,7 +355,14 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         denyCount: { increment: !confirm && fromUser ? 1 : 0 },
       },
     });
-    const decision = resolveReport(updated);
+    // Une preuve automatique « bus passé » compte comme confirmation indépendante.
+    // Il y en a au plus une par signalement (applyEvidenceTo) : soit ce vote, soit une antérieure.
+    const liveConfirmed =
+      (vote.source === 'LIVE' && confirm) ||
+      (await tx.reportVote.count({
+        where: { reportId: report.id, source: 'LIVE', value: 'CONFIRM' },
+      })) > 0;
+    const decision = resolveReport({ ...updated, liveConfirmed });
     if (decision && (await this.finalize(tx, updated, decision, now))) return decision;
     return null;
   }

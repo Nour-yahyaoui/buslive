@@ -10,7 +10,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '@/api/errors';
 import { fetchLine, fetchLines, queryKeys } from '@/api/network';
@@ -145,6 +145,20 @@ function ReportForm({ onSent }: { onSent: (report: Report) => void }) {
       {steps.includes('line') ? (
         <>
           <AppText variant="heading">{t('report.chooseLine')}</AppText>
+          {lines.isPending ? (
+            <ActivityIndicator color={colors.text} accessibilityLabel={t('common.loading')} />
+          ) : lines.error && !lines.data ? (
+            <>
+              <AppText color="notCame">{t('lines.error')}</AppText>
+              <Button
+                label={t('common.retry')}
+                variant="secondary"
+                onPress={() => void lines.refetch()}
+              />
+            </>
+          ) : lines.data?.length === 0 ? (
+            <AppText color="textMuted">{t('lines.empty')}</AppText>
+          ) : null}
           <View style={styles.chips}>
             {(lines.data ?? []).map((item) => (
               <Pressable

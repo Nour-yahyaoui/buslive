@@ -4,11 +4,18 @@ import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.schema';
+import type { RefreshToken } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 /** Longueur maximale conservée pour l'en-tête User-Agent (informatif). */
 const USER_AGENT_MAX_LENGTH = 255;
+/**
+ * Fenêtre de grâce après une rotation : un ancien jeton rejoué dans ce délai
+ * n'est pas traité comme un vol. Cas réel : la réponse du /auth/refresh s'est
+ * perdue (réseau mobile) et l'app renvoie le même jeton.
+ */
+const REUSE_GRACE_MS = 30_000;
 
 export interface IssuedRefreshToken {
   /** Jeton en clair : renvoyé au client, JAMAIS stocké. */
@@ -29,7 +36,10 @@ class ConcurrentRotationError extends Error {}
  *   (un hachage lent comme argon2 est inutile : le jeton n'est pas devinable) ;
  * - rotation à chaque utilisation ;
  * - détection de réutilisation : un jeton déjà remplacé qui revient signale un vol
- *   probable, toute sa famille (la session) est révoquée.
+ *   probable, toute sa famille (la session) est révoquée ;
+ * - sauf dans les 30 s qui suivent sa rotation (REUSE_GRACE_MS), si son successeur
+ *   est encore actif : le successeur est alors révoqué et remplacé par un nouveau
+ *   jeton de la même famille. Un seul des deux jetons reste donc utilisable.
  */
 @Injectable()
 export class RefreshTokenService {
@@ -67,12 +77,9 @@ export class RefreshTokenService {
     if (!existing) throw invalidToken();
 
     if (existing.revokedAt) {
+      if (await this.isGraceReuse(existing)) return this.replaceSuccessor(existing, userAgent);
       // Jeton déjà utilisé ou révoqué qui revient : vol probable.
-      await this.revokeFamily(existing.familyId);
-      this.logger.warn(
-        `Réutilisation d'un refresh token détectée (utilisateur ${existing.userId}) : session révoquée.`,
-      );
-      throw invalidToken();
+      return this.rejectReuse(existing);
     }
 
     if (existing.expiresAt <= new Date()) throw invalidToken();
@@ -100,14 +107,78 @@ export class RefreshTokenService {
       });
     } catch (error) {
       if (error instanceof ConcurrentRotationError) {
-        // La transaction a été annulée ; on traite le cas comme une réutilisation.
-        await this.revokeFamily(existing.familyId);
-        throw invalidToken();
+        // La transaction a été annulée : une autre requête vient d'utiliser ce
+        // jeton. Relu, il est maintenant remplacé : même logique qu'un rejeu.
+        const current = await this.prisma.refreshToken.findUnique({ where: { id: existing.id } });
+        if (current && (await this.isGraceReuse(current))) {
+          return this.replaceSuccessor(current, userAgent);
+        }
+        return this.rejectReuse(existing);
       }
       throw error;
     }
 
     return { userId: existing.userId, token, expiresAt };
+  }
+
+  /**
+   * Rejeu toléré ? Seulement pour un jeton REMPLACÉ par une rotation (un jeton
+   * révoqué par une déconnexion ou une suspension n'a pas de successeur : jamais
+   * de grâce), depuis 30 s au plus, et dont le successeur est encore actif (si la
+   * session a été fermée depuis, l'ancien jeton ne doit pas la rouvrir).
+   */
+  private async isGraceReuse(token: RefreshToken): Promise<boolean> {
+    if (!token.replacedById || !token.revokedAt) return false;
+    if (Date.now() - token.revokedAt.getTime() > REUSE_GRACE_MS) return false;
+    const successor = await this.prisma.refreshToken.findUnique({
+      where: { id: token.replacedById },
+      select: { revokedAt: true },
+    });
+    return successor !== null && successor.revokedAt === null;
+  }
+
+  /**
+   * Remplace le successeur d'un jeton rejoué pendant la fenêtre de grâce : le
+   * successeur est révoqué et un nouveau jeton est créé dans la même famille.
+   * La révocation est conditionnelle (successeur encore actif) : si deux rejeux
+   * arrivent en même temps, un seul obtient un jeton, l'autre est traité comme
+   * une réutilisation. Le lien « remplacé par » de l'ancien jeton n'est pas mis à
+   * jour : la grâce ne sert qu'une fois par jeton.
+   */
+  private async replaceSuccessor(
+    existing: RefreshToken,
+    userAgent?: string,
+  ): Promise<RotatedRefreshToken> {
+    const { token, tokenHash } = generateToken();
+    const expiresAt = new Date(Date.now() + this.ttlMs);
+    const replaced = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.refreshToken.updateMany({
+        where: { id: existing.replacedById!, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (count !== 1) return false;
+      await tx.refreshToken.create({
+        data: {
+          userId: existing.userId,
+          tokenHash,
+          familyId: existing.familyId,
+          expiresAt,
+          userAgent: truncate(userAgent),
+        },
+      });
+      return true;
+    });
+    if (!replaced) return this.rejectReuse(existing);
+    return { userId: existing.userId, token, expiresAt };
+  }
+
+  /** Réutilisation d'un jeton : toute la session (famille) est révoquée, 401. */
+  private async rejectReuse(existing: RefreshToken): Promise<never> {
+    await this.revokeFamily(existing.familyId);
+    this.logger.warn(
+      `Réutilisation d'un refresh token détectée (utilisateur ${existing.userId}) : session révoquée.`,
+    );
+    throw invalidToken();
   }
 
   /** Révoque la session liée à ce jeton (déconnexion). Silencieux si le jeton est inconnu. */

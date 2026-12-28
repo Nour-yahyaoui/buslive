@@ -1,4 +1,5 @@
 // « Je suis dans le bus » : partage de position, bus en direct et Socket.io.
+import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 
 import {
@@ -121,7 +122,18 @@ describe('Temps réel (e2e)', () => {
         sample(along(gare, rejiche, 0.05), 110, 500), // précision de 500 m
       ]);
       expect(result).toMatchObject({ accepted: 0, rejected: 2 });
+      // Réponse construite depuis la mémoire, identique à ce que la base aurait donné.
+      expect(result.session).toEqual(sessions.a);
       expect((await vehicles()).vehicles).toEqual([]);
+      // Aucune écriture en base pour un lot entièrement refusé.
+      const row = await testApp.prisma.liveSession.findUniqueOrThrow({
+        where: { id: sessions.a!.id },
+      });
+      expect(row).toMatchObject({
+        acceptedPositions: 0,
+        rejectedPositions: 0,
+        lastPositionAt: null,
+      });
     });
 
     it('accepte des positions plausibles sur le parcours : un bus apparaît', async () => {
@@ -236,6 +248,62 @@ describe('Temps réel (e2e)', () => {
       });
     });
 
+    /** Nouveau spectateur (aucune salle suivie), à fermer dans un finally. */
+    async function connectViewer(): Promise<Socket> {
+      const { port } = testApp.app.getHttpServer().address() as AddressInfo;
+      const viewer = io(`http://127.0.0.1:${port}/live`, { transports: ['websocket'] });
+      await new Promise<void>((resolve) => viewer.on('connect', () => resolve()));
+      return viewer;
+    }
+
+    it('refuse une ligne qui n’existe pas (NOT_FOUND)', async () => {
+      const viewer = await connectViewer();
+      try {
+        expect(await viewer.emitWithAck(LIVE_EVENTS.watchLine, { lineId: randomUUID() })).toEqual({
+          ok: false,
+          error: 'NOT_FOUND',
+        });
+      } finally {
+        viewer.close();
+      }
+    });
+
+    it('20 lignes au plus par client : la 21e est refusée (TOO_MANY_LINES)', async () => {
+      // 20 lignes actives de plus, dans le gouvernorat de la ligne 10.
+      const l10 = await testApp.prisma.line.findUniqueOrThrow({ where: { id: line10.id } });
+      const extra = await testApp.prisma.line.createManyAndReturn({
+        data: Array.from({ length: 20 }, (_, i) => ({
+          code: `E2E-${i + 1}`,
+          governorateId: l10.governorateId,
+          nameFr: `Ligne de test ${i + 1}`,
+          nameAr: `خط تجريبي ${i + 1}`,
+          type: l10.type,
+          color: '#123456',
+          status: 'ACTIVE' as const,
+        })),
+        select: { id: true },
+      });
+      const viewer = await connectViewer();
+      try {
+        for (const line of extra) {
+          expect(await viewer.emitWithAck(LIVE_EVENTS.watchLine, { lineId: line.id })).toEqual({
+            ok: true,
+          });
+        }
+        expect(await viewer.emitWithAck(LIVE_EVENTS.watchLine, { lineId: line10.id })).toEqual({
+          ok: false,
+          error: 'TOO_MANY_LINES',
+        });
+        // Une ligne déjà suivie peut l'être à nouveau (reconnexion de l'app).
+        expect(await viewer.emitWithAck(LIVE_EVENTS.watchLine, { lineId: extra[0]!.id })).toEqual({
+          ok: true,
+        });
+      } finally {
+        viewer.close();
+        await testApp.prisma.line.deleteMany({ where: { id: { in: extra.map((l) => l.id) } } });
+      }
+    });
+
     it('diffuse les mouvements : le passager A s’éloigne, deux bus distincts', async () => {
       const update = nextVehicles((payload) => payload.vehicles.length === 2);
       await send('a', sessions.a!.id, [sample(along(gare, rejiche, 0.3), 30)]);
@@ -298,6 +366,42 @@ describe('Temps réel (e2e)', () => {
       });
       expect(session).toMatchObject({ status: 'ENDED', endReason: 'INACTIVE' });
       expect((await vehicles()).vehicles).toEqual([]);
+    });
+
+    it('deux arrêts en parallèle ne versent qu’une récompense', async () => {
+      const token = await registerUser(testApp, 'parallele@example.tn');
+      const { id: userId } = await testApp.prisma.user.findUniqueOrThrow({
+        where: { email: 'parallele@example.tn' },
+      });
+      const response = await http()
+        .post('/api/v1/live/sessions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ lineId: line10.id, directionId: line10.outbound })
+        .expect(201);
+      const sessionId = (response.body as LiveSession).id;
+      // Partage récompensable : assez long et assez de positions acceptées.
+      await testApp.prisma.liveSession.update({
+        where: { id: sessionId },
+        data: { acceptedPositions: 20, startedAt: new Date(Date.now() - 30 * 60 * 1000) },
+      });
+
+      const live = testApp.app.get(LiveService);
+      await Promise.all([live.end(userId, sessionId), live.end(userId, sessionId)]);
+
+      // La récompense est versée de façon asynchrone (événement sharingCompleted).
+      const rewards = () =>
+        testApp.prisma.trustEvent.count({ where: { userId, reason: 'SHARING_COMPLETED' } });
+      const deadline = Date.now() + 3000;
+      while ((await rewards()) === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      // Laisse à une éventuelle seconde récompense le temps d'arriver.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await rewards()).toBe(1);
+      const session = await testApp.prisma.liveSession.findUniqueOrThrow({
+        where: { id: sessionId },
+      });
+      expect(session).toMatchObject({ status: 'ENDED', endReason: 'USER' });
     });
 
     it('ne garde en base que la dernière position, pas le trajet', async () => {

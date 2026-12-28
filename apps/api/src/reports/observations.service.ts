@@ -35,32 +35,44 @@ export class ObservationsService implements OnModuleInit {
     });
   }
 
+  /**
+   * Enregistre un passage, sauf s'il l'est déjà (± 5 min). Plusieurs passagers
+   * du même bus le signalent presque en même temps : un verrou consultatif par
+   * couple sens + arrêt (rendu à la fin de la transaction) les fait passer l'un
+   * après l'autre, et seul le premier crée l'observation et applique la preuve.
+   */
   async record(event: StopPassedEvent): Promise<void> {
-    const recent = await this.prisma.stopPassageObservation.findFirst({
-      where: {
-        directionId: event.directionId,
-        stopId: event.stopId,
-        observedAt: {
-          gte: new Date(event.observedAt.getTime() - DEDUPE_WINDOW_MS),
-          lte: new Date(event.observedAt.getTime() + DEDUPE_WINDOW_MS),
-        },
-      },
-    });
-    if (recent) return;
-
+    // Lecture des horaires hors transaction : le verrou est gardé le moins longtemps possible.
     const match = await this.matchSchedule(event);
-    await this.prisma.stopPassageObservation.create({
-      data: {
-        lineId: event.lineId,
-        directionId: event.directionId,
-        stopId: event.stopId,
-        observedAt: event.observedAt,
-        serviceDate: match ? new Date(`${match.serviceDate}T00:00:00Z`) : null,
-        scheduledMinutes: match?.passingMinutes ?? null,
-        delayMinutes: match?.delayMinutes ?? null,
-      },
+    const created = await this.prisma.$transaction(async (tx) => {
+      // $executeRaw (et pas $queryRaw) : pg_advisory_xact_lock renvoie « void »,
+      // un type de colonne que Prisma ne sait pas lire.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${event.directionId}:${event.stopId}`}))`;
+      const recent = await tx.stopPassageObservation.findFirst({
+        where: {
+          directionId: event.directionId,
+          stopId: event.stopId,
+          observedAt: {
+            gte: new Date(event.observedAt.getTime() - DEDUPE_WINDOW_MS),
+            lte: new Date(event.observedAt.getTime() + DEDUPE_WINDOW_MS),
+          },
+        },
+      });
+      if (recent) return false;
+      await tx.stopPassageObservation.create({
+        data: {
+          lineId: event.lineId,
+          directionId: event.directionId,
+          stopId: event.stopId,
+          observedAt: event.observedAt,
+          serviceDate: match ? new Date(`${match.serviceDate}T00:00:00Z`) : null,
+          scheduledMinutes: match?.passingMinutes ?? null,
+          delayMinutes: match?.delayMinutes ?? null,
+        },
+      });
+      return true;
     });
-    await this.reports.applyLiveEvidence(event);
+    if (created) await this.reports.applyLiveEvidence(event);
   }
 
   /**

@@ -20,6 +20,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { Prisma, type RideOfferStatus } from '../generated/prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { rideInclude, type RideWithRelations, toRideDetail, toRideOffer } from './rides.mapper';
@@ -187,7 +188,17 @@ export class RidesService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM ride_offers WHERE id = ${offerId}::uuid FOR UPDATE`;
+      // Annonce RELUE sous verrou : elle a pu être annulée (ou son départ passer)
+      // depuis la vérification ci-dessus, pendant qu'on attendait le verrou.
+      const [locked] = await tx.$queryRaw<{ status: RideOfferStatus; departure_at: Date }[]>`
+        SELECT status, departure_at FROM ride_offers WHERE id = ${offerId}::uuid FOR UPDATE
+      `;
+      if (
+        !locked ||
+        !isRideOpen({ status: locked.status, departureAt: locked.departure_at }, now)
+      ) {
+        throw new ConflictException('Ce trajet n’est plus ouvert.');
+      }
       if (accept) {
         const accepted = await tx.rideRequest.aggregate({
           where: { offerId, status: 'ACCEPTED' },
@@ -206,12 +217,15 @@ export class RidesService {
     });
 
     const updated = await this.load(offerId);
+    // La clé inclut l'heure : une demande annulée puis refaite réutilise la même
+    // ligne (même id), et sa seconde acceptation ne doit pas être prise pour un
+    // doublon de la première (contrainte unique user_id + dedupe_key).
     await this.notify(
       accept ? 'RIDE_ACCEPTED' : 'RIDE_DECLINED',
       request.passengerId,
       updated,
       request.seats,
-      request.id,
+      `${request.id}:${now.getTime()}`,
     );
     return toRideDetail(updated, driverId);
   }
@@ -256,12 +270,22 @@ export class RidesService {
     }
 
     // Une demande annulée peut être refaite : on réutilise sa ligne (une seule par passager).
-    const request = existing
-      ? await this.prisma.rideRequest.update({
-          where: { id: existing.id },
-          data: { seats, status: 'PENDING', createdAt: now, respondedAt: null },
-        })
-      : await this.prisma.rideRequest.create({ data: { offerId, passengerId, seats } });
+    // Deux demandes simultanées du même passager passent toutes deux les
+    // vérifications ci-dessus : la contrainte unique (offre, passager) tranche.
+    let request: { id: string };
+    try {
+      request = existing
+        ? await this.prisma.rideRequest.update({
+            where: { id: existing.id },
+            data: { seats, status: 'PENDING', createdAt: now, respondedAt: null },
+          })
+        : await this.prisma.rideRequest.create({ data: { offerId, passengerId, seats } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Tu as déjà demandé une place pour ce trajet.');
+      }
+      throw error;
+    }
 
     const updated = await this.load(offerId);
     await this.notify(

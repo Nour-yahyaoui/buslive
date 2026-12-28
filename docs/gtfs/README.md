@@ -18,15 +18,25 @@ pnpm --filter @buslive/api gtfs:import chemin/vers/le/dossier --governorate TN-5
 
 Options :
 
-| Option          | Rôle                                                                             |
-| --------------- | -------------------------------------------------------------------------------- |
-| `--governorate` | Gouvernorat des lignes importées (code ISO, ex. `TN-53` pour Mahdia)             |
-| `--prefix`      | Préfixe des codes d'arrêts et de calendriers, pour ne pas mélanger deux réseaux  |
-| `--line-type`   | `URBAN` (par défaut), `SUBURBAN` ou `INTERCITY` (GTFS ne fait pas la différence) |
-| `--apply`       | Écrit réellement dans la base. Sans elle, c'est un essai à blanc                 |
+| Option            | Rôle                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `--governorate`   | Gouvernorat des lignes importées (code ISO, ex. `TN-53` pour Mahdia)                 |
+| `--prefix`        | Préfixe des codes d'arrêts et de calendriers, pour ne pas mélanger deux réseaux      |
+| `--line-type`     | `URBAN` (par défaut), `SUBURBAN` ou `INTERCITY` (GTFS ne fait pas la différence)     |
+| `--replace-lines` | Autorise à remplacer une ligne existante du même numéro non importée avec ce préfixe |
+| `--apply`         | Écrit réellement dans la base. Sans elle, c'est un essai à blanc                     |
 
 L'import est **idempotent** : on peut le relancer avec un fichier mis à jour, les
-éléments sont retrouvés par leur code et mis à jour (pas de doublon). Le
+éléments sont retrouvés par leur code et mis à jour (pas de doublon).
+
+Le numéro d'une ligne (`route_short_name`) n'est **pas** préfixé : c'est celui
+affiché sur le bus. Si le gouvernorat a déjà une ligne de ce numéro qui n'a pas
+été importée avec le même préfixe (saisie à la main, données de démonstration,
+autre réseau), l'import est **refusé**, dès l'essai à blanc, avec la liste des
+lignes concernées. Une ligne compte comme importée avec ce préfixe si tous ses
+arrêts ont un code qui commence par lui. Pour remplacer ces lignes
+volontairement, relancer avec `--replace-lines` (le bilan les liste). Sans
+`--prefix`, toute ligne existante du même numéro bloque l'import. Le
 gouvernorat doit ensuite être **ouvert** dans l'admin (page Réseau) pour que les
 lignes apparaissent dans l'app.
 
@@ -56,6 +66,11 @@ Règles utiles :
   signale les autres courses.
 - Toutes les heures doivent être renseignées dans `stop_times.txt` (pas
   d'interpolation).
+- Chaque `route_short_name` doit être **unique** dans le flux : c'est le numéro
+  de la ligne dans le gouvernorat, deux lignes au même numéro sont refusées.
+- Dans `shapes.txt`, chaque point doit avoir un `shape_id`, une séquence
+  entière et des coordonnées en Tunisie, sinon le flux est refusé. Un tracé
+  d'un seul point est ignoré (lignes droites entre arrêts, avec un avertissement).
 - Les noms de destination (`trip_headsign`) s'écrivent sans « vers » : BusLive
   l'ajoute (« vers Ksour Essef », « نحو قصور الساف »).
 - `calendar_dates.txt` (jours fériés, exceptions) n'est pas encore pris en charge :
