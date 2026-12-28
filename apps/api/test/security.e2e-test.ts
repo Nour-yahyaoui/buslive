@@ -97,6 +97,22 @@ describe('Sécurité et vie privée (e2e)', () => {
         .expect(413);
     });
 
+    it('limite les écritures par utilisateur : 6 enregistrements de téléphone, le 6e répond 429', async () => {
+      const first = await registerUser(testApp, 'telephone-1@example.tn');
+      const second = await registerUser(testApp, 'telephone-2@example.tn');
+      const registerDevice = (token: string, i: number) =>
+        http()
+          .post('/api/v1/me/push-devices')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ token: `jeton-limite-${i}`, platform: 'ANDROID' });
+
+      for (let i = 0; i < 5; i++) await registerDevice(first, i).expect(204);
+      const blocked = await registerDevice(first, 5).expect(429);
+      expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+      // Même adresse IP, autre compte : compteur séparé (opérateurs mobiles, CGNAT).
+      await registerDevice(second, 6).expect(204);
+    });
+
     it('envoie les en-têtes de sécurité', async () => {
       const response = await http().get('/api/v1/health').expect(200);
       expect(response.headers['strict-transport-security']).toContain('max-age=');

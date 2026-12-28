@@ -130,6 +130,8 @@ export default function AlternativesScreen() {
           ) : null}
           {rides.isPending ? (
             <ActivityIndicator color={colors.text} accessibilityLabel={t('common.loading')} />
+          ) : rides.error && !rides.data ? (
+            <AppText color="notCame">{t('alternatives.ridesError')}</AppText>
           ) : rides.data?.length ? (
             rides.data.map((ride) => (
               <RideRow

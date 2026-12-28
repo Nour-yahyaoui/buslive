@@ -8,12 +8,15 @@ import {
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 
+import { RateLimitStore } from '../common/rate-limit/rate-limit.store';
 import type { Env } from '../config/env.schema';
 import { Prisma, type User } from '../generated/prisma/client';
 import { UsersService } from '../users/users.service';
@@ -23,6 +26,15 @@ import { type IssuedRefreshToken, RefreshTokenService } from './refresh-token.se
 
 /** Message unique pour un email inconnu OU un mauvais mot de passe. */
 const INVALID_CREDENTIALS = 'Email ou mot de passe incorrect.';
+
+/**
+ * Échecs de connexion PAR COMPTE (en plus de la limite par adresse IP) : un
+ * attaquant qui change d'IP ne peut essayer que 10 mots de passe par compte
+ * toutes les 15 minutes. Compté aussi pour un email inconnu, pour ne pas
+ * révéler quels comptes existent. Le compteur repart à zéro après un succès.
+ */
+const MAX_LOGIN_FAILURES = 10;
+const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 
 @Injectable()
 export class AuthService {
@@ -34,6 +46,8 @@ export class AuthService {
     private readonly refreshTokens: RefreshTokenService,
     private readonly jwt: JwtService,
     config: ConfigService<Env, true>,
+    // Compteurs en mémoire, propres à AuthService (une seule instance de l'API).
+    private readonly attempts: RateLimitStore,
   ) {
     this.accessTokenTtl = config.get('JWT_ACCESS_TTL_SECONDS', { infer: true });
   }
@@ -65,14 +79,29 @@ export class AuthService {
   }
 
   async login(input: LoginInput, userAgent?: string): Promise<AuthResponse> {
+    // L'email est déjà nettoyé et en minuscules (EmailSchema).
+    const failureKey = `login-fail:${input.email}`;
+    // Vérifié AVANT argon2 : un compte bloqué ne coûte aucun calcul.
+    if (this.attempts.peek(failureKey) >= MAX_LOGIN_FAILURES) {
+      throw new HttpException(
+        'Trop d’essais pour ce compte. Réessaie dans 15 minutes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const user = await this.users.findByEmail(input.email);
     const valid = user
       ? await this.passwords.verify(user.passwordHash, input.password)
       : await this.passwords.verifyDummy(input.password);
 
     if (!user || !valid) {
+      // La fenêtre de 15 min démarre au premier échec (fenêtre fixe).
+      this.attempts.hit(failureKey, LOGIN_FAILURE_WINDOW_MS);
       throw new UnauthorizedException(INVALID_CREDENTIALS);
     }
+    // Bon mot de passe : on oublie les échecs (même si le compte est suspendu,
+    // la réponse ci-dessous ne dépend plus du mot de passe).
+    this.attempts.reset(failureKey);
     checkNotSuspended(user);
 
     return this.buildAuthResponse(user, await this.refreshTokens.issue(user.id, userAgent));

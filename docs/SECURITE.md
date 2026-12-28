@@ -18,14 +18,14 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
 
 ## 2. Authentification et sessions
 
-| Élément       | Mesure                                                                                        |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| Mots de passe | argon2id (19 Mio, 2 itérations : minimum OWASP), temps constant si email inconnu              |
-| Access token  | JWT HS256, 15 min, secret ≥ 32 caractères (refusé en production s'il vaut l'exemple)          |
-| Refresh token | Opaque, 30 j, seule l'empreinte SHA-256 est stockée, rotation à chaque usage                  |
-| Vol de jeton  | Réutilisation d'un ancien refresh token ⇒ toute la session est révoquée                       |
-| Admin web     | Cookie `httpOnly`, `Secure` en production, `SameSite=Strict`, chemin limité, origine vérifiée |
-| Mobile        | Refresh token dans le trousseau (`expo-secure-store`), access token en mémoire                |
+| Élément       | Mesure                                                                                                                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Mots de passe | argon2id (19 Mio, 2 itérations : minimum OWASP), temps constant si email inconnu                                                                                                                                         |
+| Access token  | JWT HS256, 15 min, secret ≥ 32 caractères (refusé en production s'il vaut l'exemple ou s'il est trop prévisible : < 128 bits)                                                                                            |
+| Refresh token | Opaque, 30 j, seule l'empreinte SHA-256 est stockée, rotation à chaque usage                                                                                                                                             |
+| Vol de jeton  | Réutilisation d'un ancien refresh token ⇒ toute la session est révoquée, sauf dans les 30 s qui suivent sa rotation (réponse perdue) si la session est encore ouverte : le successeur est alors remplacé, une seule fois |
+| Admin web     | Cookie `httpOnly`, `Secure` en production, `SameSite=Strict`, chemin limité, origine vérifiée                                                                                                                            |
+| Mobile        | Refresh token dans le trousseau (`expo-secure-store`), access token en mémoire                                                                                                                                           |
 
 ## 3. Protection de l'API
 
@@ -39,10 +39,41 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
   Caddy ajoute HSTS, `Referrer-Policy` et `X-Frame-Options: DENY` pour l'admin.
 - **CORS** : liste blanche `CORS_ORIGINS`, entièrement en `https://` en production
   (refus de démarrer sinon), appliquée aussi à Socket.io.
-- **Limitation des requêtes** (`@RateLimit`) sur la connexion, l'inscription, la
-  suppression de compte et toutes les écritures (signalements, partages,
-  trajets, propositions…). Comptée par utilisateur connecté, sinon par IP
-  (`TRUST_PROXY=1` derrière Caddy, sinon toutes les IP seraient celle du proxy).
+- **Limitation des requêtes** (`@RateLimit`, fenêtre fixe en mémoire, 429 +
+  `Retry-After`). Comptée par utilisateur connecté (les opérateurs mobiles
+  partagent une IP entre abonnés : CGNAT), sinon par IP (`TRUST_PROXY=1`
+  derrière Caddy, sinon toutes les IP seraient celle du proxy).
+  **Connexions et inscriptions comptent toujours par IP**
+  (`@RateLimit({ by: 'ip' })`), même si un jeton est envoyé : sinon chaque
+  requête faite avec le jeton d'un autre compte aurait un compteur neuf.
+  En plus, 10 échecs de connexion sur un même compte le bloquent 15 minutes
+  (429), quelle que soit l'IP ; et au plus 4 calculs argon2 tournent à la fois
+  (file de 50, 503 au-delà). Seuils par route (la liste est vérifiée par
+  `rate-limit.routes.test.ts`) :
+
+  | Route                                                             | Seuil (par minute)   | Compté par    |
+  | ----------------------------------------------------------------- | -------------------- | ------------- |
+  | `POST /auth/register`, `POST /auth/login`, `POST /auth/web/login` | `RATE_LIMIT_MAX` (5) | IP, toujours  |
+  | `DELETE /me` (suppression de compte)                              | `RATE_LIMIT_MAX` (5) | utilisateur   |
+  | `POST /live/sessions`                                             | 10                   | utilisateur   |
+  | `POST /live/sessions/:id/positions` (un lot toutes les 10 s)      | 30                   | utilisateur   |
+  | `POST /reports`                                                   | 5                    | utilisateur   |
+  | `POST /reports/:id/votes`                                         | 20                   | utilisateur   |
+  | `PATCH /me`                                                       | 10                   | utilisateur   |
+  | `POST`, `PUT`, `DELETE /me/alerts…`                               | 20 (chacune)         | utilisateur   |
+  | `PUT`, `DELETE /me/favorites/lines/:id` et `…/stops/:id`          | 30 (chacune)         | utilisateur   |
+  | `POST /me/push-devices`, `POST /me/push-devices/unregister`       | 5 (chacune)          | utilisateur   |
+  | `POST /me/notifications/read`                                     | 30                   | utilisateur   |
+  | `POST /me/notifications/test`                                     | 3                    | utilisateur   |
+  | `POST /stops/proposals`                                           | 5                    | utilisateur   |
+  | `POST /rides`                                                     | 5                    | utilisateur   |
+  | `POST /rides/:id/requests`                                        | 10                   | utilisateur   |
+  | `POST /trips`                                                     | 10                   | utilisateur   |
+  | `GET /trips/:token` (lien de suivi, public)                       | 60                   | IP (visiteur) |
+
+  Un lot de positions entièrement refusé n'écrit rien en base (réponse
+  construite depuis le registre en mémoire).
+
 - **Limite connue** : les lectures publiques (arrêts, lignes, horaires) ne sont
   pas limitées. Une seule instance tient environ 100 requêtes/s (voir la
   section 7). En cas d'abus, placer un CDN ou un pare-feu applicatif devant

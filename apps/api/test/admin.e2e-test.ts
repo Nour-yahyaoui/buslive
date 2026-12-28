@@ -6,6 +6,7 @@ import {
   type AdminUser,
   type LocalityOption,
   type ModerationAction,
+  ModerationActionSchema,
   type NearbyStop,
   type Report,
   TRUST_RULES,
@@ -13,6 +14,7 @@ import {
 import request from 'supertest';
 
 import { seed } from '../prisma/seed/seed';
+import { hashToken } from '../src/auth/refresh-token.service';
 import { createTestApp, registerUser, resetDatabase, type TestApp } from './utils';
 
 const ORIGIN = 'http://localhost:5173';
@@ -128,7 +130,9 @@ describe('Admin et modération (e2e)', () => {
       expect(cookie).toMatch(/SameSite=Strict/i);
       expect(cookie).toMatch(/Path=\/api\/v1\/auth\/web/);
 
-      // Rafraîchissement avec le cookie, puis rotation : l'ancien cookie ne marche plus.
+      // Rafraîchissement avec le cookie, puis rotation : l'ancien cookie ne marche
+      // plus une fois passée la fenêtre de grâce de 30 s (simulée en reculant la
+      // date de révocation).
       const value = cookie.split(';')[0]!;
       const refreshed = await http()
         .post('/api/v1/auth/web/refresh')
@@ -136,6 +140,10 @@ describe('Admin et modération (e2e)', () => {
         .set('Cookie', value)
         .expect(200);
       expect(cookieOf(refreshed)).not.toBe(cookie);
+      await testApp.prisma.refreshToken.update({
+        where: { tokenHash: hashToken(value.slice(value.indexOf('=') + 1)) },
+        data: { revokedAt: new Date(Date.now() - 31_000) },
+      });
       await http()
         .post('/api/v1/auth/web/refresh')
         .set('Origin', ORIGIN)
@@ -520,7 +528,7 @@ describe('Admin et modération (e2e)', () => {
       ]) {
         expect(types).toContain(type);
       }
-      expect((response.body as ModerationAction[])[0]!.moderator.displayName).toBe('Passager');
+      expect((response.body as ModerationAction[])[0]!.moderator?.displayName).toBe('Passager');
     });
 
     it('le journal ne peut être ni modifié ni effacé, même en SQL direct', async () => {
@@ -541,6 +549,85 @@ describe('Admin et modération (e2e)', () => {
       });
       expect(dashboard.users.total).toBe(7);
       expect(dashboard.topReportedLines[0]).toMatchObject({ code: '10' });
+    });
+  });
+
+  describe('suppression du compte d’un ancien modérateur', () => {
+    it('le compte est supprimé ; le journal garde l’action et le nom du modérateur', async () => {
+      tokens.ancien = await registerUser(testApp, 'ancien@example.tn');
+      await promote('ancien', 'MODERATOR');
+      const full = await report('auteur', {
+        type: 'FULL',
+        lineId: line10.id,
+        directionId: line10.outbound,
+      });
+      await http()
+        .post(`/api/v1/admin/reports/${full.id}/decision`)
+        .set(auth('ancien'))
+        .send({ decision: 'HIDE' })
+        .expect(204);
+
+      // Rétrogradée par un administrateur, elle peut supprimer son compte.
+      const ancien = await user('ancien');
+      await http()
+        .put(`/api/v1/admin/users/${ancien.id}/role`)
+        .set(auth('admin'))
+        .send({ role: 'USER' })
+        .expect(200);
+      const login = await http()
+        .post('/api/v1/auth/login')
+        .send({ email: 'ancien@example.tn', password: PASSWORD })
+        .expect(200);
+      await http()
+        .delete('/api/v1/me')
+        .set('Authorization', `Bearer ${login.body.tokens.accessToken}`)
+        .send({ password: PASSWORD })
+        .expect(204);
+
+      expect(await testApp.prisma.user.findUnique({ where: { id: ancien.id } })).toBeNull();
+      const entry = await testApp.prisma.moderationAction.findFirstOrThrow({
+        where: { type: 'REPORT_HIDDEN', targetId: full.id },
+      });
+      expect(entry.moderatorId).toBeNull();
+      expect(entry.details).toMatchObject({ moderatorName: 'Passager' });
+
+      // Le journal reste lisible dans l'admin, avec le nom gardé.
+      const log = await http()
+        .get('/api/v1/admin/moderation-log')
+        .query({ limit: 200 })
+        .set(auth('admin'))
+        .expect(200);
+      const listed = (log.body as ModerationAction[]).find((a) => a.id === entry.id);
+      expect(ModerationActionSchema.safeParse(listed).success).toBe(true);
+      expect(listed).toMatchObject({ moderator: null, details: { moderatorName: 'Passager' } });
+    });
+
+    it('le journal reste en ajout seul : seul le passage du modérateur à NULL est permis', async () => {
+      const entry = await testApp.prisma.moderationAction.findFirstOrThrow({
+        where: { moderatorId: { not: null } },
+      });
+      await expect(
+        testApp.prisma.moderationAction.update({
+          where: { id: entry.id },
+          data: { targetId: 'falsifié' },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        testApp.prisma.moderationAction.update({
+          where: { id: entry.id },
+          data: { moderatorId: null, targetId: 'falsifié' },
+        }),
+      ).rejects.toThrow();
+      const admin = await user('admin');
+      const moderated = await testApp.prisma.moderationAction.findFirstOrThrow({
+        where: { moderatorId: { not: admin.id }, NOT: { moderatorId: null } },
+      });
+      await expect(
+        testApp.prisma.moderationAction.update({
+          where: { id: moderated.id },
+          data: { moderatorId: admin.id },
+        }),
+      ).rejects.toThrow();
     });
   });
 });

@@ -53,6 +53,8 @@ export class LiveController {
   }
 
   @Post('sessions/:id/positions')
+  // L'app envoie un lot toutes les 10 s : 30 par minute laisse de la marge.
+  @RateLimit({ max: 30, windowSeconds: 60 })
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Envoyer un lot de positions (20 au plus)' })

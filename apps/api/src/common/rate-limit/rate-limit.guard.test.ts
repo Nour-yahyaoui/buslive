@@ -81,6 +81,31 @@ describe('RateLimitGuard', () => {
     expect(guard.canActivate(contextFor('100.64.0.1', {}, 'amira'))).toBe(true);
   });
 
+  it("by: 'ip' compte par adresse IP, même avec un jeton (un compte neuf ne remet pas à zéro)", () => {
+    limitRoute({ by: 'ip' });
+    const hit = jest.spyOn(store, 'hit');
+    // Trois requêtes, chacune avec le jeton d'un compte différent.
+    for (let i = 0; i < 3; i++) {
+      expect(guard.canActivate(contextFor('1.1.1.1', {}, `compte-${i}`))).toBe(true);
+    }
+    expect(() => guard.canActivate(contextFor('1.1.1.1', {}, 'compte-neuf'))).toThrow(
+      HttpException,
+    );
+    const key = hit.mock.calls[0]![0];
+    expect(key.split(':').slice(1).join(':')).toBe('ip:1.1.1.1');
+  });
+
+  it("by: 'auto' (par défaut) : par utilisateur s'il est connecté, sinon par IP", () => {
+    limitRoute({ by: 'auto' });
+    const hit = jest.spyOn(store, 'hit');
+    guard.canActivate(contextFor('1.1.1.1', {}, 'ines'));
+    guard.canActivate(contextFor('1.1.1.1'));
+    expect(hit.mock.calls.map(([key]) => key.split(':').slice(1).join(':'))).toEqual([
+      'user:ines',
+      'ip:1.1.1.1',
+    ]);
+  });
+
   it('rouvre l’accès à la fin de la fenêtre', () => {
     limitRoute({});
     for (let i = 0; i < 3; i++) guard.canActivate(contextFor('1.1.1.1'));
@@ -105,5 +130,35 @@ describe('RateLimitGuard', () => {
     now += 120_000;
     guard.canActivate(contextFor('3.3.3.3'));
     expect(store.size).toBe(1);
+  });
+});
+
+describe('RateLimitStore — peek et reset', () => {
+  let now: number;
+
+  beforeEach(() => {
+    now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('peek lit le compteur sans le changer, et 0 hors fenêtre', () => {
+    const store = new RateLimitStore();
+    expect(store.peek('cle')).toBe(0);
+    store.hit('cle', 60_000);
+    store.hit('cle', 60_000);
+    expect(store.peek('cle')).toBe(2);
+    expect(store.peek('cle')).toBe(2);
+    now += 60_000;
+    expect(store.peek('cle')).toBe(0);
+  });
+
+  it('reset efface le compteur', () => {
+    const store = new RateLimitStore();
+    store.hit('cle', 60_000);
+    store.reset('cle');
+    expect(store.peek('cle')).toBe(0);
+    expect(store.hit('cle', 60_000).count).toBe(1);
   });
 });

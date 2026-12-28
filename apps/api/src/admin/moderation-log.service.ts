@@ -28,14 +28,23 @@ export interface ModerationEntry {
 export class ModerationLogService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Le nom du modérateur est recopié dans details.moderatorName : s'il supprime
+   * un jour son compte, moderator_id passe à NULL mais le journal dit toujours
+   * qui a agi.
+   */
   async record(client: Client, entry: ModerationEntry): Promise<void> {
+    const moderator = await client.user.findUnique({
+      where: { id: entry.moderatorId },
+      select: { displayName: true },
+    });
     await client.moderationAction.create({
       data: {
         moderatorId: entry.moderatorId,
         type: entry.type,
         targetType: entry.targetType,
         targetId: entry.targetId,
-        details: entry.details,
+        details: { ...entry.details, moderatorName: moderator?.displayName ?? null },
       },
     });
   }

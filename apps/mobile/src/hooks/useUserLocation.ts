@@ -1,6 +1,7 @@
 import type { GeoPoint } from '@buslive/shared';
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 
 export type UserLocation =
   | { status: 'pending' }
@@ -26,18 +27,28 @@ function toGranted(location: Location.LocationObject | null): UserLocation {
  * Position de l'utilisateur, avec la permission « pendant l'utilisation »
  * seulement. La position reste sur le téléphone : elle n'est envoyée à l'API
  * que pour chercher les arrêts proches, et n'y est pas enregistrée.
+ *
+ * Si elle est refusée, elle est relue (sans la redemander) chaque fois que
+ * l'app revient au premier plan : l'utilisateur a pu l'accorder dans les
+ * réglages du téléphone entre-temps.
  */
 export function useUserLocation(): UserLocation {
   const [state, setState] = useState<UserLocation>({ status: 'pending' });
 
   useEffect(() => {
     let cancelled = false;
+    let denied = false;
     const update = (next: UserLocation) => {
-      if (!cancelled) setState(next);
+      if (cancelled) return;
+      denied = next.status === 'denied';
+      setState(next);
     };
 
-    void (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
+    // ask = true : demande la permission (fenêtre système) ; false : la lit seulement.
+    const locate = async (ask: boolean) => {
+      const { status } = ask
+        ? await Location.requestForegroundPermissionsAsync()
+        : await Location.getForegroundPermissionsAsync();
       if (status !== 'granted') return update({ status: 'denied' });
 
       // Dernière position connue (immédiate), puis position actuelle (plus précise).
@@ -47,10 +58,16 @@ export function useUserLocation(): UserLocation {
         accuracy: Location.Accuracy.Balanced,
       });
       update(toGranted(current));
-    })().catch(() => update({ status: 'denied' }));
+    };
+
+    void locate(true).catch(() => update({ status: 'denied' }));
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active' && denied) void locate(false).catch(() => undefined);
+    });
 
     return () => {
       cancelled = true;
+      subscription.remove();
     };
   }, []);
 

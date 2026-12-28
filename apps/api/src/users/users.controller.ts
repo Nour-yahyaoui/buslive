@@ -9,6 +9,7 @@ import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiOperation, ApiTags } from '@n
 
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { RateLimit } from '../common/rate-limit/rate-limit.decorator';
 import { zodToOpenApi } from '../common/zod-openapi';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { UsersService } from './users.service';
@@ -21,6 +22,7 @@ export class UsersController {
   constructor(private readonly users: UsersService) {}
 
   @Patch()
+  @RateLimit({ max: 10, windowSeconds: 60 })
   @ApiOperation({ summary: 'Modifier ma langue ou mes préférences de notification' })
   @ApiBody({ schema: zodToOpenApi(UpdateProfileSchema) })
   @ApiOkResponse({ schema: zodToOpenApi(UserProfileSchema, 'output') })

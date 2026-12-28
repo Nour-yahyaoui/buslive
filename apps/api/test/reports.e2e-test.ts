@@ -17,6 +17,7 @@ import { io } from 'socket.io-client';
 import request from 'supertest';
 
 import { seed } from '../prisma/seed/seed';
+import { ObservationsService } from '../src/reports/observations.service';
 import { ReportsService } from '../src/reports/reports.service';
 import { TrustService } from '../src/reports/trust.service';
 import { createTestApp, registerUser, resetDatabase, type TestApp } from './utils';
@@ -114,6 +115,9 @@ describe('Signalements (e2e)', () => {
       's',
       'u',
       'passager',
+      'contre',
+      'pour',
+      'partage',
     ]) {
       tokens[name] = await registerUser(testApp, `${name}@example.tn`);
     }
@@ -244,6 +248,31 @@ describe('Signalements (e2e)', () => {
       expect(await score('r')).toBe(TRUST_RULES.points.REPORT_REJECTED);
       expect(await score('expert')).toBe(100 + TRUST_RULES.points.VOTE_CORRECT);
     });
+
+    it('un expert ne confirme pas seul, et un « contre » ne confirme jamais', async () => {
+      const expertBefore = await score('expert');
+      const delayed = await report('expert', {
+        type: 'DELAYED',
+        lineId: line10.id,
+        directionId: line10.outbound,
+        stopId: stops.centre,
+        delayMinutes: 10,
+      });
+      expect(delayed.status).toBe('ACTIVE');
+
+      // Avant la correction, ce « contre » confirmait le signalement (poids de l'auteur = 3).
+      const afterDeny = await vote('contre', delayed.id, 'DENY');
+      expect(afterDeny.status).toBe('ACTIVE');
+      expect(await score('expert')).toBe(expertBefore);
+      expect(await score('contre')).toBe(0);
+
+      // Une confirmation indépendante tranche, et les points sont versés à ce moment-là.
+      const afterConfirm = await vote('pour', delayed.id, 'CONFIRM');
+      expect(afterConfirm.status).toBe('CONFIRMED');
+      expect(await score('expert')).toBe(expertBefore + TRUST_RULES.points.REPORT_CONFIRMED);
+      expect(await score('pour')).toBe(TRUST_RULES.points.VOTE_CORRECT);
+      expect(await score('contre')).toBe(TRUST_RULES.points.VOTE_WRONG);
+    });
   });
 
   describe('doublons, visibilité, limites', () => {
@@ -341,6 +370,46 @@ describe('Signalements (e2e)', () => {
   });
 
   describe('preuves automatiques (bus en direct)', () => {
+    it('deux passagers du même bus signalés en même temps : une observation, une preuve', async () => {
+      const notCame = await report('contre', {
+        type: 'NOT_CAME',
+        lineId: line10.id,
+        directionId: line10.outbound,
+        stopId: stops.centre,
+      });
+      const observedAt = new Date();
+      const event = {
+        sessionId: '9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f',
+        lineId: line10.id,
+        directionId: line10.outbound,
+        stopId: stops.centre,
+        observedAt,
+      };
+
+      const observations = testApp.app.get(ObservationsService);
+      await Promise.all([observations.record(event), observations.record(event)]);
+
+      const recorded = await testApp.prisma.stopPassageObservation.count({
+        where: {
+          stopId: stops.centre,
+          directionId: line10.outbound,
+          observedAt: { gte: new Date(observedAt.getTime() - 60_000) },
+        },
+      });
+      expect(recorded).toBe(1);
+      const liveVotes = await testApp.prisma.reportVote.count({
+        where: { reportId: notCame.id, source: 'LIVE' },
+      });
+      expect(liveVotes).toBe(1);
+
+      // En dernier recours, la base refuse une seconde preuve LIVE (index partiel).
+      await expect(
+        testApp.prisma.reportVote.create({
+          data: { reportId: notCame.id, source: 'LIVE', value: 'DENY', weight: 3 },
+        }),
+      ).rejects.toMatchObject({ code: 'P2002' });
+    });
+
     it('un bus en direct qui passe l’arrêt dément un « pas venu »', async () => {
       const fake = await report('s', {
         type: 'NOT_CAME',
@@ -414,6 +483,19 @@ describe('Signalements (e2e)', () => {
         where: { userId: passager, reason: 'SHARING_COMPLETED' },
       });
       expect(events).toBe(TRUST_RULES.maxRewardedSharingsPerDay);
+    });
+
+    it('5 récompenses demandées en même temps : exactement 3 versées', async () => {
+      const trust = testApp.app.get(TrustService);
+      const partage = await userId('partage');
+      await Promise.all(Array.from({ length: 5 }, () => trust.rewardSharing(partage)));
+      const events = await testApp.prisma.trustEvent.count({
+        where: { userId: partage, reason: 'SHARING_COMPLETED' },
+      });
+      expect(events).toBe(TRUST_RULES.maxRewardedSharingsPerDay);
+      expect(await score('partage')).toBe(
+        TRUST_RULES.maxRewardedSharingsPerDay * TRUST_RULES.points.SHARING_COMPLETED,
+      );
     });
   });
 });

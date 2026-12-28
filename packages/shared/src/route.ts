@@ -26,17 +26,41 @@ export interface RouteProjection {
   distanceAlongMeters: number;
 }
 
+/** Portion du tracé où chercher, en distance parcourue depuis le terminus (m). */
+export interface ProjectionWindow {
+  fromMeters: number;
+  toMeters: number;
+}
+
 /**
  * Projette un point sur le tracé (suite de segments) : trouve le point du tracé
  * le plus proche, et la distance parcourue jusqu'à lui depuis le terminus.
+ *
+ * Avec « window », seule cette portion du tracé est considérée : sur un
+ * aller-retour par la même rue ou une boucle, le point le plus proche peut être
+ * sur l'autre voie, et le bus « sauterait » d'un bout à l'autre du parcours. Le
+ * point projeté reste toujours DANS la fenêtre (y compris sur un segment à
+ * cheval sur ses bornes). Aucun segment dans la fenêtre : distance infinie.
+ *
+ * « preferStartWithinMeters » (première position d'un partage) : parmi les
+ * points du tracé presque aussi proches que le meilleur (écart inférieur à
+ * cette valeur), le plus proche du DÉBUT du parcours est retenu. Sur une boucle
+ * dont le départ et l'arrivée sont au même endroit, un bus au départ n'est
+ * ainsi pas pris pour un bus arrivé.
  */
-export function projectOnRoute(point: GeoPoint, shape: readonly GeoPoint[]): RouteProjection {
+export function projectOnRoute(
+  point: GeoPoint,
+  shape: readonly GeoPoint[],
+  window?: ProjectionWindow,
+  preferStartWithinMeters = 0,
+): RouteProjection {
   if (shape.length === 0) throw new Error('Tracé vide.');
   if (shape.length === 1) {
     return { distanceToRouteMeters: distanceMeters(point, shape[0]!), distanceAlongMeters: 0 };
   }
 
-  let best: RouteProjection = { distanceToRouteMeters: Infinity, distanceAlongMeters: 0 };
+  // Meilleur point de chaque segment, dans l'ordre du parcours.
+  const candidates: RouteProjection[] = [];
   let travelled = 0;
   for (let i = 0; i < shape.length - 1; i++) {
     const start = shape[i]!;
@@ -46,21 +70,42 @@ export function projectOnRoute(point: GeoPoint, shape: readonly GeoPoint[]): Rou
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const segmentLength = Math.hypot(dx, dy);
-    // Position du projeté sur le segment, bornée entre ses deux extrémités (0 → 1).
+    const outside =
+      window && (travelled + segmentLength < window.fromMeters || travelled > window.toMeters);
+    if (outside) {
+      travelled += segmentLength;
+      continue;
+    }
+    // Partie du segment située dans la fenêtre (0 → 1 sans fenêtre).
+    const tMin =
+      window && segmentLength > 0
+        ? Math.max(0, (window.fromMeters - travelled) / segmentLength)
+        : 0;
+    const tMax =
+      window && segmentLength > 0 ? Math.min(1, (window.toMeters - travelled) / segmentLength) : 1;
+    // Position du projeté sur le segment, bornée à cette partie.
     const t =
       segmentLength === 0
         ? 0
-        : Math.min(1, Math.max(0, (-a.x * dx - a.y * dy) / (segmentLength * segmentLength)));
+        : Math.min(tMax, Math.max(tMin, (-a.x * dx - a.y * dy) / (segmentLength * segmentLength)));
     const distance = Math.hypot(a.x + t * dx, a.y + t * dy); // le point étudié est l'origine
-    if (distance < best.distanceToRouteMeters) {
-      best = {
-        distanceToRouteMeters: distance,
-        distanceAlongMeters: travelled + t * segmentLength,
-      };
-    }
+    candidates.push({
+      distanceToRouteMeters: distance,
+      distanceAlongMeters: travelled + t * segmentLength,
+    });
     travelled += segmentLength;
   }
-  return best;
+  if (candidates.length === 0) {
+    return { distanceToRouteMeters: Infinity, distanceAlongMeters: 0 };
+  }
+  const best = candidates.reduce((a, b) =>
+    b.distanceToRouteMeters < a.distanceToRouteMeters ? b : a,
+  );
+  if (preferStartWithinMeters <= 0) return best;
+  // Le premier (dans l'ordre du parcours) presque aussi proche que le meilleur.
+  return candidates.find(
+    (c) => c.distanceToRouteMeters < best.distanceToRouteMeters + preferStartWithinMeters,
+  )!;
 }
 
 /** Repère d'un arrêt sur le parcours : distance depuis le terminus et temps de trajet prévu. */
@@ -69,15 +114,25 @@ export interface StopMilestone {
   minutesFromStart: number;
 }
 
-/** Positionne chaque arrêt sur le tracé (dans l'ordre du parcours). */
+/**
+ * Positionne chaque arrêt sur le tracé (dans l'ordre du parcours). Chaque arrêt
+ * est cherché APRÈS le précédent : sur une boucle ou un aller-retour par la même
+ * rue, un arrêt du retour n'est pas rattaché à la voie de l'aller. Les repères
+ * sont donc croissants (deux arrêts au même endroit ont le même repère).
+ */
 export function stopMilestones(
   shape: readonly GeoPoint[],
   stops: readonly (GeoPoint & { minutesFromStart: number })[],
 ): StopMilestone[] {
-  return stops.map((stop) => ({
-    distanceAlongMeters: projectOnRoute(stop, shape).distanceAlongMeters,
-    minutesFromStart: stop.minutesFromStart,
-  }));
+  let previous = 0;
+  return stops.map((stop) => {
+    const { distanceAlongMeters } = projectOnRoute(stop, shape, {
+      fromMeters: previous,
+      toMeters: Infinity,
+    });
+    previous = distanceAlongMeters;
+    return { distanceAlongMeters, minutesFromStart: stop.minutesFromStart };
+  });
 }
 
 /**

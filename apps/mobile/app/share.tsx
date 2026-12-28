@@ -1,4 +1,5 @@
 import type { LineSummary } from '@buslive/shared';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -121,11 +122,13 @@ function StartView() {
         </>
       ) : null}
 
-      {/* Information claire AVANT de demander la position en arrière-plan (exigée par Google Play). */}
+      {/* Information claire AVANT de demander la position en arrière-plan (exigée par
+          Google Play) : bien visible, ne jamais la retirer ni la réduire à une légende. */}
       {!isExpoGo() ? (
-        <AppText variant="caption" color="textMuted">
-          {t('share.disclosure')}
-        </AppText>
+        <Card style={styles.disclosure}>
+          <Ionicons name="location" size={22} color={colors.text} />
+          <AppText style={styles.fill}>{t('share.disclosure')}</AppText>
+        </Card>
       ) : null}
 
       {error ? <AppText color="notCame">{error}</AppText> : null}
@@ -230,6 +233,8 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   section: { gap: spacing.md },
+  // Icône en tête, texte à côté (la rangée s'inverse seule en arabe).
+  disclosure: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   liveDot: { width: 10, height: 10, borderRadius: 5 },
 });

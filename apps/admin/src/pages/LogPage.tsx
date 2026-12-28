@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { adminApi } from '../api/admin';
 import { ErrorText } from '../components/Layout';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, moderatorLabel } from '../lib/format';
 
 const ACTION_LABELS: Record<ModerationActionType, string> = {
   REPORT_CONFIRMED: 'Signalement confirmé',
@@ -50,10 +50,12 @@ export function LogPage() {
               <tr key={action.id}>
                 <td>{formatDateTime(action.createdAt)}</td>
                 <td>{ACTION_LABELS[action.type]}</td>
-                <td>{action.moderator.displayName}</td>
+                <td>{moderatorLabel(action)}</td>
                 <td className="muted">
                   {action.targetType} {action.targetId.slice(0, 8)} ·{' '}
                   {Object.entries(action.details)
+                    // Le nom du modérateur est déjà dans la colonne « Par ».
+                    .filter(([key]) => key !== 'moderatorName')
                     .map(([key, value]) => `${key} : ${String(value)}`)
                     .join(' · ')}
                 </td>

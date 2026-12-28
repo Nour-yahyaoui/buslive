@@ -13,6 +13,7 @@ import { z } from 'zod';
 
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { RateLimit } from '../common/rate-limit/rate-limit.decorator';
 import { zodToOpenApi } from '../common/zod-openapi';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { FavoritesService } from './favorites.service';
@@ -37,6 +38,7 @@ export class FavoritesController {
   }
 
   @Put('lines/:id')
+  @RateLimit({ max: 30, windowSeconds: 60 })
   @HttpCode(204)
   @ApiOperation({ summary: 'Ajouter une ligne aux favoris' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -50,6 +52,7 @@ export class FavoritesController {
   }
 
   @Delete('lines/:id')
+  @RateLimit({ max: 30, windowSeconds: 60 })
   @HttpCode(204)
   @ApiOperation({ summary: 'Retirer une ligne des favoris' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -62,6 +65,7 @@ export class FavoritesController {
   }
 
   @Put('stops/:id')
+  @RateLimit({ max: 30, windowSeconds: 60 })
   @HttpCode(204)
   @ApiOperation({ summary: 'Ajouter un arrêt aux favoris' })
   @ApiParam({ name: 'id', format: 'uuid' })
@@ -75,6 +79,7 @@ export class FavoritesController {
   }
 
   @Delete('stops/:id')
+  @RateLimit({ max: 30, windowSeconds: 60 })
   @HttpCode(204)
   @ApiOperation({ summary: 'Retirer un arrêt des favoris' })
   @ApiParam({ name: 'id', format: 'uuid' })

@@ -1,5 +1,8 @@
 // Parcours complet d'authentification sur la vraie base (base « _test »).
+import { randomUUID } from 'node:crypto';
+
 import { AuthResponseSchema, type AuthResponse, UserProfileSchema } from '@buslive/shared';
+import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 
 import { hashToken } from '../src/auth/refresh-token.service';
@@ -140,11 +143,59 @@ describe('Authentification (e2e)', () => {
         .expect(200);
     });
 
-    it('détecte la réutilisation d’un ancien jeton et révoque toute la session', async () => {
+    /** Recule la révocation d'un jeton (simule le temps écoulé depuis la rotation). */
+    async function revokedSecondsAgo(refreshToken: string, seconds: number) {
+      await testApp.prisma.refreshToken.update({
+        where: { tokenHash: hashToken(refreshToken) },
+        data: { revokedAt: new Date(Date.now() - seconds * 1000) },
+      });
+    }
+
+    it('fenêtre de grâce : l’ancien jeton rejoué 1 s après la rotation est accepté', async () => {
+      // Cas réel : la réponse du premier /auth/refresh s'est perdue (réseau mobile).
+      const { tokens: first } = await register();
+      await http()
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: first.refreshToken })
+        .expect(200);
+      await revokedSecondsAgo(first.refreshToken, 1);
+
+      const retry = await http()
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: first.refreshToken })
+        .expect(200);
+      const retried = retry.body as AuthResponse;
+
+      // La session reste active : le nouveau jeton fonctionne.
+      await http()
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${retried.tokens.accessToken}`)
+        .expect(200);
+      await http()
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: retried.tokens.refreshToken })
+        .expect(200);
+    });
+
+    it('jeton révoqué par une déconnexion : jamais de grâce (401)', async () => {
+      const { tokens } = await register();
+      await http()
+        .post('/api/v1/auth/logout')
+        .send({ refreshToken: tokens.refreshToken })
+        .expect(204);
+      await http()
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: tokens.refreshToken })
+        .expect(401);
+    });
+
+    it('détecte la réutilisation d’un ancien jeton (31 s après) et révoque toute la session', async () => {
       const { tokens: first } = await register();
       const second = (
         await http().post('/api/v1/auth/refresh').send({ refreshToken: first.refreshToken })
       ).body as AuthResponse;
+      // Au-delà de la fenêtre de grâce de 30 s.
+      await revokedSecondsAgo(first.refreshToken, 31);
 
       // Un attaquant rejoue l'ancien jeton : refusé…
       await http()
@@ -156,6 +207,7 @@ describe('Authentification (e2e)', () => {
         .post('/api/v1/auth/refresh')
         .send({ refreshToken: second.tokens.refreshToken })
         .expect(401);
+      expect(await testApp.prisma.refreshToken.count({ where: { revokedAt: null } })).toBe(0);
     });
 
     it('refuse un refresh token expiré (401)', async () => {
@@ -225,5 +277,51 @@ describe('Limitation des tentatives (e2e)', () => {
     }
     const blocked = await attempt().expect(429);
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+  });
+});
+
+describe('Limitation par adresse IP, même avec un jeton Bearer (e2e)', () => {
+  let testApp: TestApp;
+  /** Jeton valide d'un compte différent à chaque appel : chacun aurait eu un compteur neuf. */
+  const freshToken = () =>
+    testApp.app.get(JwtService).signAsync({ sub: randomUUID(), role: 'USER' });
+
+  beforeAll(async () => {
+    // Application dédiée (compteurs neufs) : 5 tentatives par minute.
+    testApp = await createTestApp((builder) =>
+      builder.overrideProvider(RATE_LIMIT_OPTIONS).useValue({ max: 5, windowSeconds: 60 }),
+    );
+    await resetDatabase(testApp.prisma);
+  });
+
+  afterAll(async () => {
+    await testApp.app.close();
+  });
+
+  it('6 connexions avec un jeton Bearer : la 6e répond 429', async () => {
+    const attempt = async () =>
+      request(testApp.app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .set('Authorization', `Bearer ${await freshToken()}`)
+        .send({ email: 'inconnu@example.tn', password: 'mauvais' });
+
+    // « attempt » est async : elle renvoie la réponse (supertest est déjà exécuté).
+    for (let i = 0; i < 5; i++) {
+      expect((await attempt()).status).toBe(401);
+    }
+    expect((await attempt()).status).toBe(429);
+  });
+
+  it('6 inscriptions avec un jeton Bearer : la 6e répond 429', async () => {
+    const attempt = async (i: number) =>
+      request(testApp.app.getHttpServer())
+        .post('/api/v1/auth/register')
+        .set('Authorization', `Bearer ${await freshToken()}`)
+        .send({ email: `chaine-${i}@example.tn`, password: PASSWORD, displayName: 'Chaîne' });
+
+    for (let i = 0; i < 5; i++) {
+      expect((await attempt(i)).status).toBe(201);
+    }
+    expect((await attempt(5)).status).toBe(429);
   });
 });

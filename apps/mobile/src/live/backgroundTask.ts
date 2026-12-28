@@ -1,6 +1,8 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 
+import { ApiError } from '@/api/errors';
+
 import { sendPositions } from './api';
 import { latestSamples, toSample } from './positions';
 import { clearSharing, loadSharing, saveLastResult } from './sharingStore';
@@ -14,6 +16,9 @@ import { clearSharing, loadSharing, saveLastResult } from './sharingStore';
  * tâche doit être définie AVANT qu'Android ne la réveille.
  */
 export const LOCATION_TASK = 'buslive-share-location';
+
+/** Réponses de l'API après lesquelles le partage ne peut plus continuer. */
+const STOP_ON_STATUS = new Set([401, 403, 404]);
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(
   LOCATION_TASK,
@@ -36,8 +41,15 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(
         await stopBackgroundUpdates();
         await clearSharing();
       }
-    } catch {
-      // Réseau indisponible : les prochaines positions partiront au prochain réveil.
+    } catch (error) {
+      if (error instanceof ApiError && STOP_ON_STATUS.has(error.status)) {
+        // Déconnecté ou session expirée (401), compte suspendu (403), partage
+        // inconnu ou d'un autre compte (404) : réessayer ne servirait à rien,
+        // et le GPS resterait allumé (notification permanente) pour rien.
+        await stopBackgroundUpdates();
+        await clearSharing();
+      }
+      // Sinon (réseau indisponible…) : les positions partiront au prochain réveil.
     }
   },
 );

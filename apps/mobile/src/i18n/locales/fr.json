@@ -9,6 +9,7 @@
   "common": {
     "loading": "Chargement…",
     "retry": "Réessayer",
+    "openSettings": "Ouvrir les réglages",
     "comingSoon": "Bientôt disponible",
     "cancel": "Annuler",
     "networkError": "Impossible de joindre le serveur. Vérifie ta connexion.",
@@ -75,6 +76,7 @@
     "toggle": "Activer l’alerte",
     "recent": "Notifications récentes",
     "noNotifications": "Aucune notification pour le moment.",
+    "notificationsError": "Impossible de charger tes notifications.",
     "markAllRead": "Tout marquer comme lu",
     "unread": "Non lue",
     "loadError": "Impossible de charger tes alertes.",
@@ -113,6 +115,7 @@
     "submitRegister": "Créer mon compte",
     "noAccount": "Pas encore de compte ? Inscris-toi",
     "haveAccount": "Déjà un compte ? Connecte-toi",
+    "privacyNotice": "En créant un compte, tu confirmes avoir lu la politique de confidentialité.",
     "errors": {
       "invalidCredentials": "Email ou mot de passe incorrect.",
       "emailTaken": "Un compte existe déjà avec cet email.",
@@ -132,6 +135,7 @@
     "nextDepartures": "Prochains passages",
     "noDepartures": "Aucun passage prévu dans les prochaines 24 h.",
     "departuresError": "Impossible de charger les passages.",
+    "reports": "Signalements : {{count}}",
     "close": "Fermer"
   },
   "time": {
@@ -194,6 +198,7 @@
   "reports": {
     "title": "Signalements",
     "none": "Aucun signalement en cours.",
+    "loadError": "Impossible de charger les signalements.",
     "busAt": "Bus de {{time}}",
     "delay": "Retard : {{count}} min",
     "confirmations": "Confirmations : {{count}}",
@@ -333,6 +338,7 @@
     "ridesTitle": "Covoiturage",
     "ridesSignIn": "Connecte-toi pour voir et proposer des trajets.",
     "ridesNone": "Aucun trajet proposé pour le moment.",
+    "ridesError": "Impossible de charger les trajets.",
     "offerRide": "Proposer un trajet",
     "myRides": "Mes covoiturages"
   },
@@ -436,6 +442,8 @@
     "duplicate": "Un arrêt existe déjà à cet endroit.",
     "outOfArea": "Cette zone n’est pas encore couverte par BusLive.",
     "error": "Impossible d’envoyer la proposition.",
+    "sentTitle": "Merci !",
+    "sentMessage": "Ta proposition a bien été envoyée. Un modérateur la vérifiera avant qu’elle apparaisse sur la carte.",
     "moderationNote": "Un modérateur vérifiera l’arrêt. S’il est approuvé, tu gagnes des points de confiance.",
     "signIn": "Connecte-toi pour proposer un arrêt.",
     "mine": "Mes arrêts proposés",

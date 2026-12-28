@@ -19,7 +19,11 @@ import { RidesService } from '../rides/rides.service';
  *   de suivi, demandes de covoiturage) — par les règles ON DELETE CASCADE.
  * - Anonymisé : les signalements et les votes restent, SANS auteur
  *   (ON DELETE SET NULL), pour ne pas fausser l'information des autres
- *   passagers ni les statistiques ; les arrêts proposés gardent leur statut.
+ *   passagers ni les statistiques ; les arrêts proposés gardent leur statut ;
+ *   les actions d'un ANCIEN modérateur restent au journal, avec moderator_id
+ *   NULL et son nom gardé dans details.moderatorName.
+ * - Toutes les vérifications (compte, mot de passe, rôle) sont faites AVANT le
+ *   premier effet : un refus ne laisse rien à moitié fait.
  * - Avant la suppression : les trajets de covoiturage à venir sont annulés
  *   (passagers prévenus) et les partages en direct arrêtés.
  */
@@ -41,8 +45,9 @@ export class AccountService {
     if (!(await this.passwords.verify(user.passwordHash, password))) {
       throw new ForbiddenException('Mot de passe incorrect.');
     }
-    // Le journal de modération doit rester complet : un modérateur doit d'abord
-    // redevenir simple utilisateur (décision d'un administrateur).
+    // Un modérateur en poste doit d'abord redevenir simple utilisateur (décision
+    // d'un administrateur, inscrite au journal). Ensuite seulement, son compte
+    // peut être supprimé : ses actions passées restent au journal.
     if (user.role !== 'USER') {
       throw new ConflictException(
         'Un compte de modération ne peut pas être supprimé ici : demande d’abord à un administrateur de retirer ton rôle.',

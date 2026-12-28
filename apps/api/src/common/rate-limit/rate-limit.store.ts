@@ -41,6 +41,17 @@ export class RateLimitStore {
     return { count: window.count, resetAt: window.resetAt };
   }
 
+  /** Compteur de la fenêtre en cours pour « key », sans l'incrémenter (0 si aucune). */
+  peek(key: string): number {
+    const window = this.windows.get(key);
+    return window && window.resetAt > Date.now() ? window.count : 0;
+  }
+
+  /** Efface le compteur de « key » (ex. connexion réussie après des échecs). */
+  reset(key: string): void {
+    this.windows.delete(key);
+  }
+
   /** Nombre de fenêtres en mémoire (utile aux tests). */
   get size(): number {
     return this.windows.size;

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, StyleSheet } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet } from 'react-native';
 
 import { ApiError } from '@/api/errors';
 import { fetchNearbyStops, queryKeys } from '@/api/network';
@@ -46,6 +46,7 @@ export default function ProposeStopScreen() {
     mutationFn: proposeStop,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.myStopProposals });
+      Alert.alert(t('proposal.sentTitle'), t('proposal.sentMessage'));
       router.back();
     },
     onError: (cause) =>

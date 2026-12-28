@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 
+import { RateLimitStore } from '../common/rate-limit/rate-limit.store';
 import type { Env } from '../config/env.schema';
 import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
@@ -41,6 +42,10 @@ import { RefreshTokenService } from './refresh-token.service';
     AuthService,
     PasswordService,
     RefreshTokenService,
+    // Instance À PART de celle du guard de limitation (RateLimitModule) : elle
+    // ne compte que les échecs de connexion par compte (clés « login-fail:… »),
+    // et AuthModule n'a pas à dépendre de l'ordre d'import des modules.
+    RateLimitStore,
     // Guards globaux, exécutés dans cet ordre sur TOUTES les routes :
     // 1. authentification (sauf @Public), 2. rôle minimal (si @MinRole).
     { provide: APP_GUARD, useClass: JwtAuthGuard },

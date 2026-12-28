@@ -2,8 +2,9 @@ import { minutesUntil, type NearbyStop } from '@buslive/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { fetchStopDepartures, queryKeys } from '@/api/network';
 import { favoriteStopOf } from '@/favorites/favorites';
@@ -29,8 +30,9 @@ const VISIBLE_PASSAGES = 6;
 const VISIBLE_REPORTS = 3;
 
 /**
- * Panneau d'un arrêt sélectionné sur la carte : ses prochains passages, avec
- * l'étoile « favori » et la cloche « créer une alerte ».
+ * Panneau d'un arrêt sélectionné sur la carte : ses prochains passages (en
+ * premier), puis ses signalements, repliés par défaut. Avec l'étoile « favori »
+ * et la cloche « créer une alerte ».
  */
 export function StopPassagesPanel({ stop, onClose }: { stop: NearbyStop; onClose: () => void }) {
   const { t } = useTranslation();
@@ -59,8 +61,15 @@ export function StopPassagesPanel({ stop, onClose }: { stop: NearbyStop; onClose
     .filter((report) => Date.parse(report.expiresAt) > now)
     .slice(0, VISIBLE_REPORTS);
 
+  // Signalements repliés par défaut. On retient l'arrêt déplié (et non un simple
+  // booléen) : en passant à un autre arrêt, ses signalements sont de nouveau repliés.
+  const [reportsOpenFor, setReportsOpenFor] = useState<string | null>(null);
+  const reportsOpen = reportsOpenFor === stop.id;
+  const noDepartures = upcoming.length === 0 && liveArrivals.length === 0;
+
   return (
     <View style={styles.container}>
+      {/* En-tête hors du défilement : le bouton « Fermer » reste toujours visible. */}
       <View style={styles.header}>
         <View style={styles.title}>
           <AppText variant="heading" numberOfLines={1}>
@@ -90,13 +99,12 @@ export function StopPassagesPanel({ stop, onClose }: { stop: NearbyStop; onClose
         <ActivityIndicator color={colors.text} accessibilityLabel={t('common.loading')} />
       ) : error && !data ? (
         <AppText color="notCame">{t('stop.departuresError')}</AppText>
-      ) : upcoming.length === 0 && liveArrivals.length === 0 && reports.length === 0 ? (
-        <AppText color="textMuted">{t('stop.noDepartures')}</AppText>
       ) : (
-        <>
-          {reports.map((report) => (
-            <ReportCard key={report.id} report={report} locale={locale} />
-          ))}
+        // Le panneau a une hauteur maximale (écran Carte) : le contenu défile à
+        // l'intérieur. Le panneau est SOUS la carte (pas par-dessus) : ce
+        // défilement ne gêne pas les gestes de la carte.
+        <ScrollView style={styles.content} contentContainerStyle={styles.contentInner}>
+          {/* Les départs d'abord : c'est ce qu'on vient chercher. */}
           {liveArrivals.map((arrival) => (
             <LiveArrivalRow key={arrival.vehicleId} arrival={arrival} locale={locale} />
           ))}
@@ -108,14 +116,54 @@ export function StopPassagesPanel({ stop, onClose }: { stop: NearbyStop; onClose
               locale={locale}
             />
           ))}
-        </>
+          {noDepartures ? <AppText color="textMuted">{t('stop.noDepartures')}</AppText> : null}
+
+          {reports.length > 0 ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: reportsOpen }}
+                onPress={() => setReportsOpenFor(reportsOpen ? null : stop.id)}
+                style={[styles.reportsToggle, { borderTopColor: colors.border }]}
+              >
+                <Ionicons name="warning-outline" size={20} color={colors.delay} />
+                <AppText weight="semiBold" style={styles.reportsLabel}>
+                  {t('stop.reports', { count: reports.length })}
+                </AppText>
+                <Ionicons
+                  name={reportsOpen ? 'chevron-up' : 'chevron-down'}
+                  size={20}
+                  color={colors.text}
+                />
+              </Pressable>
+              {reportsOpen
+                ? reports.map((report) => (
+                    <ReportCard key={report.id} report={report} locale={locale} />
+                  ))
+                : null}
+            </>
+          ) : null}
+        </ScrollView>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { gap: spacing.sm },
+  // flexShrink : le panneau peut rétrécir sous la hauteur maximale de son parent
+  // (sinon il déborde et le bas est coupé, sans défilement possible).
+  container: { gap: spacing.sm, flexShrink: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   title: { flex: 1 },
+  content: { flexShrink: 1 },
+  contentInner: { gap: spacing.sm },
+  reportsToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 44, // zone tactile minimale recommandée
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  reportsLabel: { flex: 1 },
 });

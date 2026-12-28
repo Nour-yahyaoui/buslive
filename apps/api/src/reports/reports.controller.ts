@@ -62,6 +62,7 @@ export class ReportsController {
   }
 
   @Post('reports/:id/votes')
+  @RateLimit({ max: 20, windowSeconds: 60 })
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Confirmer ou contredire un signalement' })
   @ApiParam({ name: 'id', format: 'uuid' })

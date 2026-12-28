@@ -1,4 +1,4 @@
-import { formatMillimes, type ReportType } from '@buslive/shared';
+import { formatMillimes, type ModerationAction, type ReportType } from '@buslive/shared';
 
 /** Date et heure, toujours en heure de Tunis (le navigateur peut être ailleurs). */
 const dateTime = new Intl.DateTimeFormat('fr-FR', {
@@ -28,6 +28,16 @@ export function inputToMinutes(value: string): number | null | undefined {
   if (!match) return undefined;
   const minutes = Number(match[1]) * 60 + Number(match[2]);
   return Number(match[2]) < 60 && minutes <= 1440 ? minutes : undefined;
+}
+
+/**
+ * Auteur d'une action du journal : son nom actuel ; s'il a supprimé son compte,
+ * le nom gardé au moment de l'action (details.moderatorName).
+ */
+export function moderatorLabel(action: Pick<ModerationAction, 'moderator' | 'details'>): string {
+  if (action.moderator) return action.moderator.displayName;
+  const kept = action.details.moderatorName;
+  return typeof kept === 'string' && kept.trim() !== '' ? kept : 'Compte supprimé';
 }
 
 export const REPORT_TYPE_LABELS: Record<ReportType, string> = {

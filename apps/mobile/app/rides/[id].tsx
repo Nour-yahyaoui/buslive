@@ -19,6 +19,7 @@ import {
   requestRide,
   respondRideRequest,
 } from '@/api/alternatives';
+import { ApiError, NetworkError } from '@/api/errors';
 import { queryKeys } from '@/api/network';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
@@ -46,11 +47,23 @@ export default function RideScreen() {
     <>
       <Stack.Screen options={{ title: t('rides.title') }} />
       {ride.isPending ? (
-        <ActivityIndicator style={styles.fill} color={colors.text} />
+        <ActivityIndicator
+          style={styles.fill}
+          color={colors.text}
+          accessibilityLabel={t('common.loading')}
+        />
       ) : ride.data ? (
         <RideContent ride={ride.data} />
-      ) : (
+      ) : ride.error instanceof ApiError && ride.error.status === 404 ? (
         <EmptyState icon="car-outline" title={t('rides.notFound')} />
+      ) : (
+        // Réseau coupé, serveur en panne… : le trajet existe peut-être, on propose de réessayer.
+        <EmptyState
+          icon="cloud-offline-outline"
+          title={t('common.genericError')}
+          message={ride.error instanceof NetworkError ? t('common.networkError') : undefined}
+          action={{ label: t('common.retry'), onPress: () => void ride.refetch() }}
+        />
       )}
     </>
   );

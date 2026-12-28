@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { parseCsv, readTable } from './csv';
+import { findLineConflicts } from './gtfs-apply';
 import { buildImportPlan, GtfsError, gtfsTimeToMinutes } from './gtfs-plan';
 
 /** Le petit réseau de test (test/fixtures/gtfs-mini), lu depuis le disque. */
@@ -37,6 +38,10 @@ describe('buildImportPlan', () => {
   const line = plan.lines[0]!;
   const outbound = line.directions.find((d) => d.direction === 'OUTBOUND')!;
   const inbound = line.directions.find((d) => d.direction === 'INBOUND')!;
+
+  it('garde le préfixe des codes (utilisé pour reconnaître les lignes déjà importées)', () => {
+    expect(plan.prefix).toBe('srt-');
+  });
 
   it('importe la ligne, avec son nom arabe et sa couleur', () => {
     expect(line).toMatchObject({
@@ -94,5 +99,82 @@ describe('buildImportPlan', () => {
     }
     const { 'calendar.txt': _removed, ...withoutCalendar } = fixture();
     expect(() => buildImportPlan(withoutCalendar, options)).toThrow(/calendar\.txt/);
+  });
+
+  /** Problèmes signalés par un flux refusé (échoue si le flux est accepté). */
+  function problemsOf(files: Record<string, string>): string {
+    try {
+      buildImportPlan(files, options);
+    } catch (error) {
+      expect(error).toBeInstanceOf(GtfsError);
+      return (error as GtfsError).problems.join(' | ');
+    }
+    throw new Error('flux accepté alors qu’il devait être refusé');
+  }
+
+  it('refuse deux lignes avec le même route_short_name (la seconde écraserait la première)', () => {
+    const files = fixture();
+    files['routes.txt'] += 'R2,srt,G1,Autre ligne,3,\n';
+    expect(problemsOf(files)).toContain(
+      'routes.txt : route_short_name « G1 » en double (lignes R1 et R2)',
+    );
+  });
+
+  it('refuse un point de tracé invalide : latitude « abc »', () => {
+    const files = fixture();
+    files['shapes.txt'] += 'SH1,abc,11.0300,5\n';
+    expect(problemsOf(files)).toContain('shapes.txt : point invalide (tracé SH1, séquence 5)');
+  });
+
+  it('refuse un point de tracé hors de Tunisie, sans tracé ou sans séquence', () => {
+    for (const row of [
+      'SH1,48.85,2.35,5',
+      ',35.5300,11.0300,5',
+      'SH1,35.5300,11.0300,',
+      'SH1,35.5300,11.0300,2.5',
+    ]) {
+      const files = fixture();
+      files['shapes.txt'] += `${row}\n`;
+      expect(problemsOf(files)).toContain('shapes.txt : point invalide');
+    }
+  });
+
+  it('un tracé de moins de 2 points est remplacé par des lignes droites (avertissement)', () => {
+    const files = fixture();
+    files['trips.txt'] = files['trips.txt']!.replaceAll(',SH1', ',SH2');
+    files['shapes.txt'] += 'SH2,35.5040,11.0610,1\n';
+    const result = buildImportPlan(files, options);
+    const direction = result.lines[0]!.directions.find((d) => d.direction === 'OUTBOUND')!;
+    expect(direction.shape).toBeNull();
+    expect(result.warnings.join(' ')).toContain('tracé SH2 : moins de 2 points');
+  });
+});
+
+describe('findLineConflicts (lignes existantes qu’un import remplacerait)', () => {
+  const line = (code: string, stopCodes: string[]) => ({ code, stopCodes });
+
+  it('une ligne importée avec le même préfixe (tous ses arrêts) peut être mise à jour', () => {
+    expect(findLineConflicts([line('10', ['MAH-1', 'MAH-2'])], 'MAH-')).toEqual([]);
+  });
+
+  it('une ligne venue d’ailleurs (autres arrêts, ou en partie) est un conflit', () => {
+    expect(
+      findLineConflicts(
+        [
+          line('10', ['rejiche-centre', 'ksour-essef-centre']), // saisie ou seed
+          line('12', ['MAH-1', 'gare-mahdia']), // parcours modifié depuis
+          line('14', ['SFX-1', 'SFX-2']), // autre réseau
+        ],
+        'MAH-',
+      ),
+    ).toEqual(['10', '12', '14']);
+  });
+
+  it('une ligne sans aucun arrêt est un conflit (rien ne prouve son origine)', () => {
+    expect(findLineConflicts([line('10', [])], 'MAH-')).toEqual(['10']);
+  });
+
+  it('sans préfixe, toute ligne existante est un conflit', () => {
+    expect(findLineConflicts([line('10', ['A', 'B'])], '')).toEqual(['10']);
   });
 });

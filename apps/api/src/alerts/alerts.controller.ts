@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { RateLimit } from '../common/rate-limit/rate-limit.decorator';
 import { zodToOpenApi } from '../common/zod-openapi';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AlertsService } from './alerts.service';
@@ -35,6 +36,7 @@ export class AlertsController {
   }
 
   @Post()
+  @RateLimit({ max: 20, windowSeconds: 60 })
   @ApiOperation({ summary: 'Créer une alerte (ligne, sens, arrêt, plage horaire)' })
   @ApiBody({ schema: zodToOpenApi(AlertInputSchema) })
   @ApiOkResponse({ schema: zodToOpenApi(AlertSchema, 'output') })
@@ -47,6 +49,7 @@ export class AlertsController {
   }
 
   @Put(':id')
+  @RateLimit({ max: 20, windowSeconds: 60 })
   @ApiOperation({ summary: 'Modifier une alerte (y compris l’activer ou la couper)' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiBody({ schema: zodToOpenApi(AlertInputSchema) })
@@ -60,6 +63,7 @@ export class AlertsController {
   }
 
   @Delete(':id')
+  @RateLimit({ max: 20, windowSeconds: 60 })
   @HttpCode(204)
   @ApiOperation({ summary: 'Supprimer une alerte' })
   @ApiParam({ name: 'id', format: 'uuid' })
