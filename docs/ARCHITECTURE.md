@@ -359,7 +359,7 @@ Place réservée pour les tickets et abonnements en ligne :
 
 ```
 Internet ──443──▶ Caddy ──┬─ /api/*, /socket.io/*, /t/*, /legal/* ──▶ api ──▶ db (PostGIS)
-                          └─ /admin/* (fichiers statiques)            backup (pg_dump quotidien)
+                          └─ /admin/* (fichiers statiques)            backup (pg_dump quotidien, chiffré)
 ```
 
 - **Un seul domaine** : l'admin (cookie `SameSite=Strict`), les liens de suivi

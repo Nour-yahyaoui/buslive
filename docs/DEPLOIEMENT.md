@@ -3,13 +3,15 @@
 Une seule machine (VPS), une seule instance de l'API. Tout est décrit dans
 [`deploy/`](../deploy) :
 
-| Fichier                         | Rôle                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------- |
-| `docker-compose.prod.yml`       | Services : base, migrations, API, Caddy, sauvegardes                   |
-| `api.Dockerfile`                | Image de l'API (Node 22.19, utilisateur non-root `node`)               |
-| `caddy.Dockerfile`, `Caddyfile` | Serveur web : HTTPS automatique, proxy vers l'API, admin sous `/admin` |
-| `.env.production.example`       | Modèle de configuration (à copier en `.env.production` sur le serveur) |
-| `backup.sh`, `restore.sh`       | Sauvegarde quotidienne (14 jours) et restauration                      |
+| Fichier                          | Rôle                                                                                     |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| `docker-compose.prod.yml`        | Services : base, migrations, API, Caddy, sauvegardes                                     |
+| `api.Dockerfile`                 | Image de l'API (Node 22.19, utilisateur non-root `node`)                                 |
+| `caddy.Dockerfile`, `Caddyfile`  | Serveur web : HTTPS automatique, proxy vers l'API, admin sous `/admin`                   |
+| `.env.production.example`        | Modèle de configuration, valeurs factices (à copier en `.env.production` sur le serveur) |
+| `backup.Dockerfile`, `backup.sh` | Sauvegarde quotidienne **chiffrée** (age), gardée 14 jours                               |
+| `restore.sh`                     | Restauration d'une sauvegarde (avec la clé privée, apportée le temps de la restauration) |
+| `test-backup.sh`                 | Test complet des sauvegardes avec une clé jetable (lancé par la CI)                      |
 
 ```
 Internet ──443──▶ Caddy ──┬─ /api/*, /socket.io/*, /t/*, /legal/* ──▶ api:3000 ──▶ db:5432
@@ -53,10 +55,14 @@ VPS **avant** le premier démarrage : Caddy en a besoin pour obtenir le certific
 
 ## 2. Premier déploiement
 
+**Avant** : créer la paire de clés des sauvegardes sur ton PC (section 5.1) et
+garder sa clé publique (`age1…`) sous la main.
+
 ```bash
 git clone <url-du-dépôt> buslive && cd buslive/deploy
 cp .env.production.example .env.production
-nano .env.production              # domaine, mots de passe, secrets (openssl rand -hex 32)
+nano .env.production              # domaine, mots de passe, secrets (openssl rand -hex 32),
+                                  # clé PUBLIQUE des sauvegardes (BACKUP_AGE_RECIPIENT)
 chmod 600 .env.production
 
 # Clé Firebase (notifications push), copiée depuis ton PC :
@@ -106,7 +112,11 @@ Vérifications :
 curl https://<domaine>/api/v1/health/ready      # {"status":"ok",…}
 curl -I https://<domaine>/admin/                # 200
 docker compose -f docker-compose.prod.yml ps    # api « healthy », migrate « exited (0) »
+docker compose -f docker-compose.prod.yml logs backup   # « sauvegarde chiffrée : … »
 ```
+
+Puis, le jour même : vérifier que les deux copies de la clé privée ouvrent la
+première sauvegarde (section 5.5).
 
 ## 3. Mettre à jour
 
@@ -120,7 +130,7 @@ de l'API. Pendant quelques secondes, l'API est indisponible (une seule
 instance) : l'app mobile garde les horaires en cache et réessaie.
 
 **Avant une mise à jour qui contient une migration**, faire une sauvegarde à la
-main (section 5).
+main (section 5.3).
 
 ### Revenir en arrière
 
@@ -132,7 +142,7 @@ cd deploy && docker compose -f docker-compose.prod.yml --env-file .env.productio
 
 ⚠ Prisma ne défait **pas** une migration déjà appliquée. Si la version fautive
 contenait une migration incompatible avec l'ancien code : restaurer la
-sauvegarde faite avant la mise à jour (section 5).
+sauvegarde faite avant la mise à jour (section 5.4).
 
 ## 4. Journaux
 
@@ -150,44 +160,165 @@ signalée. Docker garde au plus 5 × 10 Mo par service.
 
 ## 5. Sauvegardes et restauration
 
-Le service `backup` fait un `pg_dump` chaque jour dans `deploy/backups/` et
-supprime les fichiers de plus de 14 jours. Le premier passage a lieu au démarrage.
+Le service `backup` fait chaque jour un `pg_dump` **chiffré** dans
+`deploy/backups/` (`buslive-AAAAMMJJ-HHMMSS.dump.age`) et supprime les fichiers
+de plus de 14 jours. Le premier passage a lieu au démarrage. La sortie de
+`pg_dump` passe directement dans `age` : aucune copie en clair n'est écrite sur
+le disque, et une sauvegarde interrompue est effacée (jamais de fichier tronqué).
 
-**Copier les sauvegardes hors du serveur** (sinon une panne du disque emporte
-tout), par exemple chaque nuit depuis une autre machine :
+Le chiffrement ([age](https://age-encryption.org)) utilise une **paire de clés** :
+
+- la clé **publique** (`age1…`) est sur le serveur, dans `BACKUP_AGE_RECIPIENT` :
+  elle sert seulement à chiffrer. Elle n'est pas secrète ;
+- la clé **privée** déchiffre. Elle n'est **jamais** sur le serveur (sauf le
+  temps d'une restauration) : quelqu'un qui vole le serveur, ou une copie des
+  sauvegardes, ne peut pas les lire.
+
+### 5.1 Créer la paire de clés (une seule fois, sur ton PC)
+
+Installer age : `winget install --id FiloSottile.age` (Windows),
+`sudo apt install age` (Ubuntu) ou `brew install age` (macOS). Puis :
+
+```bash
+age-keygen -o buslive-sauvegardes.key
+```
+
+La commande affiche la clé publique (`Public key: age1…`) ; elle est aussi écrite
+en commentaire dans le fichier (pour la réafficher :
+`age-keygen -y buslive-sauvegardes.key`). La copier dans `.env.production` :
+
+```
+BACKUP_AGE_RECIPIENT=age1…
+```
+
+Sans clé publique valide, le service `backup` ne sauvegarde **rien** : il
+redémarre en boucle avec le message « BACKUP_AGE_RECIPIENT absente ou invalide »
+(`docker compose -f docker-compose.prod.yml logs backup`).
+
+### 5.2 Garder la clé privée : deux copies, hors du serveur
+
+> ⚠ **Sans la clé privée, les sauvegardes sont perdues pour toujours.** Personne
+> ne peut les déchiffrer : ni toi, ni l'hébergeur, même avec un accès complet au
+> serveur. Perdre la clé, c'est perdre toutes les sauvegardes faites avec elle.
+
+Le fichier `buslive-sauvegardes.key` doit exister en **deux copies**, à **deux
+endroits différents**, tous deux **hors du serveur**. Par exemple :
+
+1. dans un gestionnaire de mots de passe (Bitwarden, 1Password, KeePassXC…) :
+   le contenu du fichier dans une note sécurisée ;
+2. sur une clé USB rangée ailleurs que le PC (ou imprimée sur papier, dans un
+   lieu sûr : le fichier ne fait que trois lignes).
+
+Jamais sur le serveur (sauf pendant une restauration, section 5.4), jamais dans
+git, jamais par email ni dans une messagerie. Une fois les deux copies faites,
+effacer le fichier de travail du PC s'il n'est pas lui-même l'une des copies.
+
+### 5.3 Copier les sauvegardes hors du serveur
+
+Sinon une panne du disque emporte tout. Par exemple chaque nuit, depuis une autre
+machine (les fichiers sont chiffrés : ils peuvent être stockés n'importe où) :
 
 ```bash
 rsync -a buslive@IP:~/buslive/deploy/backups/ ~/sauvegardes-buslive/
 ```
 
-Sauvegarde à la main (avant une mise à jour) :
+Sauvegarde à la main (avant une mise à jour qui contient une migration) :
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec db \
-  sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > backups/avant-maj-$(date +%F).dump
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm backup once
 ```
 
-Restauration (arrête l'API, remplace toutes les données, redémarre) :
+Le fichier arrive dans `backups/`, chiffré comme les autres, et il est lui aussi
+supprimé après 14 jours : le copier ailleurs pour le garder plus longtemps.
+
+### 5.4 Restaurer
+
+La restauration arrête l'API, **remplace toutes les données** de la base par
+celles de la sauvegarde, puis redémarre l'API. Elle demande de taper `OUI`.
 
 ```bash
-./restore.sh backups/buslive-20261019-030000.dump
+# 1. Depuis ton PC : la clé privée, dans ton dossier personnel du serveur (pas dans le dépôt)
+scp buslive-sauvegardes.key buslive@IP:~/
+#    (une sauvegarde gardée seulement sur le PC : la copier aussi, dans deploy/backups/)
+
+# 2. Sur le serveur
+cd ~/buslive/deploy
+chmod 600 ~/buslive-sauvegardes.key
+./restore.sh backups/buslive-20261019-030000.dump.age ~/buslive-sauvegardes.key
+
+# 3. Tout de suite après, que la restauration ait réussi ou non
+shred -u ~/buslive-sauvegardes.key
 ```
 
-**Tester la restauration** une fois par trimestre, sur une machine de test :
-une sauvegarde jamais restaurée n'est pas une sauvegarde.
+En cas d'échec, l'API reste arrêtée (pour ne pas servir une base à moitié
+restaurée) : lire le message, corriger, relancer `restore.sh`, ou redémarrer
+l'API telle quelle avec
+`docker compose -f docker-compose.prod.yml --env-file .env.production start api`.
+
+**Serveur perdu** : préparer un nouveau serveur (section 1), faire le premier
+déploiement (section 2, sans le seed), copier la sauvegarde dans
+`deploy/backups/`, puis restaurer comme ci-dessus.
+
+### 5.5 Vérifier que les sauvegardes s'ouvrent
+
+Une sauvegarde jamais ouverte n'est pas une sauvegarde.
+
+- **Le jour du premier déploiement**, puis à chaque nouvelle copie de la clé :
+  sur ton PC, après avoir récupéré une sauvegarde (5.3), vérifier que **chaque**
+  copie de la clé privée la déchiffre (aucun message d'erreur = c'est bon) :
+
+  ```bash
+  age --decrypt --identity buslive-sauvegardes.key buslive-20261019-030000.dump.age > /dev/null
+  ```
+
+  (Dans l'invite de commandes Windows, `> NUL` au lieu de `> /dev/null`.)
+
+- **Une fois par trimestre**, restaurer vraiment la dernière sauvegarde sur une
+  machine de test avec Docker (jamais sur le serveur de production) :
+
+  ```bash
+  docker run -d --name buslive-essai -e POSTGRES_PASSWORD=essai postgis/postgis:17-3.5
+  sleep 20                                     # le temps que la base s'initialise
+  docker exec buslive-essai createdb -U postgres essai
+  age --decrypt --identity buslive-sauvegardes.key buslive-20261019-030000.dump.age \
+    | docker exec -i buslive-essai pg_restore --no-owner -U postgres -d essai
+  docker exec buslive-essai psql -U postgres -d essai -c 'SELECT count(*) FROM governorates'   # 24
+  docker rm -f buslive-essai
+  ```
+
+- **À chaque push**, la CI teste tout le mécanisme avec une clé jetable
+  (`deploy/test-backup.sh`) : sauvegarde chiffrée, refus d'une autre clé,
+  restauration dans une base vide, mêmes données table par table, même schéma
+  que `schema.prisma`. Elle ne remplace pas les deux vérifications ci-dessus :
+  elle ne connaît ni ta clé ni tes copies.
+
+### 5.6 Changer de clé
+
+Si une copie de la clé privée est perdue, ou peut avoir été vue par quelqu'un :
+
+1. créer une nouvelle paire (5.1) et ses deux copies (5.2) ;
+2. mettre la nouvelle clé publique dans `.env.production`, puis
+   `docker compose -f docker-compose.prod.yml --env-file .env.production up -d backup` ;
+3. faire tout de suite une sauvegarde à la main (5.3) et la vérifier (5.5) ;
+4. garder l'**ancienne** clé privée tant qu'il existe des sauvegardes chiffrées
+   avec elle (14 jours sur le serveur, plus longtemps dans les copies hors du
+   serveur). Si elle a pu être vue, ces anciennes sauvegardes sont lisibles par
+   cette personne : les supprimer dès que les nouvelles sont vérifiées.
 
 ## 6. Secrets
 
-| Secret                    | Où                       | Rotation                                                               |
-| ------------------------- | ------------------------ | ---------------------------------------------------------------------- |
-| `JWT_ACCESS_SECRET`       | `.env.production`        | Changer puis redémarrer : les access tokens (15 min) sont invalidés,   |
-|                           |                          | les sessions continuent grâce aux refresh tokens                       |
-| `POSTGRES_PASSWORD`       | `.env.production` (×2)   | `ALTER USER` dans la base, puis modifier les deux lignes et redémarrer |
-| Clé Firebase              | `secrets/`               | Nouvelle clé dans la console Firebase, supprimer l'ancienne            |
-| Clé Google Maps (Android) | EAS (variables de build) | Restreinte au nom du paquet et à l'empreinte SHA-1 de l'app            |
+| Secret                           | Où                                            | Rotation                                                                                   |
+| -------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `JWT_ACCESS_SECRET`              | `.env.production`                             | Changer puis redémarrer : les access tokens (15 min) sont invalidés,                       |
+|                                  |                                               | les sessions continuent grâce aux refresh tokens                                           |
+| `POSTGRES_PASSWORD`              | `.env.production` (×2)                        | `ALTER USER` dans la base, puis modifier les deux lignes et redémarrer                     |
+| Clé Firebase                     | `secrets/`                                    | Nouvelle clé dans la console Firebase, supprimer l'ancienne                                |
+| Clé Google Maps (Android)        | EAS (variables de build)                      | Restreinte au nom du paquet et à l'empreinte SHA-1 de l'app                                |
+| Clé privée des sauvegardes (age) | Deux copies **hors** du serveur (section 5.2) | Nouvelle paire (section 5.6) ; garder l'ancienne clé tant que des sauvegardes en dépendent |
 
 Aucun de ces fichiers n'est dans git (`.gitignore`) ni dans les images Docker
-(`.dockerignore`).
+(`.dockerignore`). La clé **publique** des sauvegardes (`BACKUP_AGE_RECIPIENT`)
+n'est pas un secret.
 
 ## 7. Plusieurs instances (plus tard)
 

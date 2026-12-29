@@ -155,7 +155,10 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
   (`.dockerignore`), secrets montés en lecture seule (`/run/secrets`).
 - Base PostgreSQL sans port publié ; seuls 80 et 443 (Caddy) sont ouverts.
 - HTTPS automatique (Let's Encrypt) ; HTTP redirige vers HTTPS.
-- Sauvegardes quotidiennes gardées 14 jours, à copier hors du serveur.
+- Sauvegardes quotidiennes **chiffrées** (age, clé publique sur le serveur, clé
+  privée en deux copies hors du serveur), gardées 14 jours, à copier hors du
+  serveur ; restauration testée par la CI avec une clé jetable
+  ([DEPLOIEMENT.md § 5](DEPLOIEMENT.md#5-sauvegardes-et-restauration)).
 - Intégration continue sans aucun secret, sans déploiement automatique.
 
 ### Rotation des secrets

@@ -145,7 +145,11 @@ Interface web de la base (optionnelle) :
 (`.github/workflows/ci.yml`) vérifie le format, ESLint, les types, les tests
 unitaires, la couverture, les builds, l'assemblage de l'app mobile, les
 migrations (aucun écart avec `schema.prisma`), le seed et les tests e2e sur une
-base PostGIS jetable. Aucun secret n'est utilisé et rien n'est déployé
+base PostGIS jetable. Elle construit aussi les images Docker de production,
+valide le Compose de production (avec `deploy/.env.production.example`) et le
+`Caddyfile`, et teste les sauvegardes de bout en bout avec une clé jetable
+(`deploy/test-backup.sh` : sauvegarde chiffrée, restauration dans une base vide,
+mêmes données). Aucun secret n'est utilisé et rien n'est déployé
 automatiquement. Dependabot propose les mises à jour chaque semaine.
 
 ## Avant chaque commit
