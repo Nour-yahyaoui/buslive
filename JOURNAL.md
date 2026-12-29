@@ -2459,3 +2459,30 @@ observed_at)` → `stop_passage_observations_observed_at_idx` ;
 - **Tester** : `pnpm db:up` (le conteneur est recréé), puis `docker port
 buslive-db-1` doit afficher `127.0.0.1:5432` ; sur le téléphone, l'app doit
   afficher la carte et les prochains passages comme avant.
+
+### Point 27 — Tests des parcours du compte et des actions de l'admin (29/12/2026)
+
+- **Problème** : la suppression du compte (Profil → Confidentialité, exigée par
+  Google Play) et l'écran de connexion n'avaient aucun test d'écran ; dans
+  l'admin, les décisions de modération n'étaient pas testées (les actions avec
+  confirmation le sont depuis le point 19).
+- **Fait** (cas importants seulement) :
+  - mobile, `src/accountFlows.test.tsx` (12 tests) :
+    - suppression : aucun bouton sans compte ; bouton inactif sans mot de
+      passe ; « Annuler » dans la confirmation ne supprime rien ; confirmée,
+      suppression avec le mot de passe, message, retour au Profil ; échecs
+      (403 mot de passe, 409 compte de modération, réseau) avec leur message,
+      le compte reste ;
+    - connexion : email invalide signalé sans appel à l'API ; identifiants
+      valides → connexion puis retour ; refus 401, 429 et réseau avec leur
+      message ;
+  - admin, `src/pages/moderation.test.tsx` (13 tests) :
+    - signalements : file « à examiner » par défaut ; Confirmer, Démentir et
+      Masquer envoient la bonne décision ; aucun bouton pour un signalement
+      décidé et caché ; « compte supprimé » pour un auteur supprimé ;
+      changement de filtre ; message d'erreur de l'API affiché tel quel ;
+    - arrêts : appliquer ou classer un déplacement ; doublon possible sous
+      80 m ; approuver un arrêt proposé avec les noms corrigés ; refuser.
+- **Fichiers** : `apps/mobile/src/accountFlows.test.tsx` (nouveau),
+  `apps/admin/src/pages/moderation.test.tsx` (nouveau), `JOURNAL.md`.
+- **Tester** : `pnpm test`.
