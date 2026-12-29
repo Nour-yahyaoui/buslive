@@ -11,10 +11,12 @@ import { fetchNearbyStops, queryKeys } from '@/api/network';
 import { AppText } from '@/components/AppText';
 import { LiveBusMarker } from '@/components/BusMarker';
 import { Button } from '@/components/Button';
+import { EmptyState } from '@/components/EmptyState';
 import { NearbyStopRow } from '@/components/NearbyStopRow';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { StopMarker } from '@/components/StopMarker';
 import { StopPassagesPanel } from '@/components/StopPassagesPanel';
+import { mapsAvailable } from '@/config/maps';
 import { useUserLocation } from '@/hooks/useUserLocation';
 import { currentLocale } from '@/i18n';
 import { localizedName } from '@/i18n/localized';
@@ -37,6 +39,8 @@ export default function MapScreen() {
   const locale = currentLocale();
   const location = useUserLocation();
   const mapRef = useRef<MapView>(null);
+  // Calculé une fois : la configuration du build ne change pas pendant que l'app tourne.
+  const [canShowMap] = useState(mapsAvailable);
 
   const [mapCenter, setMapCenter] = useState<GeoPoint>(MAHDIA);
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
@@ -101,53 +105,62 @@ export default function MapScreen() {
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <OfflineBanner />
       <View style={styles.mapContainer}>
-        <MapView
-          ref={mapRef}
-          style={StyleSheet.absoluteFill}
-          initialRegion={{ ...MAHDIA, ...ZOOM }}
-          customMapStyle={scheme === 'dark' ? darkMapStyle : []}
-          showsUserLocation={location.status === 'granted'}
-          showsMyLocationButton
-          onRegionChangeComplete={onRegionChangeComplete}
-          onPress={() => setSelectedStopId(null)}
-          // Appui long : proposer un arrêt manquant à cet endroit.
-          onLongPress={(event) =>
-            router.push({
-              pathname: '/stops/propose',
-              params: {
-                lat: String(event.nativeEvent.coordinate.latitude),
-                lng: String(event.nativeEvent.coordinate.longitude),
-              },
-            })
-          }
-        >
-          {stops.map((stop) => (
-            <Marker
-              // La sélection fait partie de la clé : le marqueur (figé, voir
-              // tracksViewChanges) est recréé quand on le sélectionne.
-              key={`${stop.id}-${stop.id === selectedStopId}`}
-              coordinate={{ latitude: stop.latitude, longitude: stop.longitude }}
-              title={localizedName(stop, locale)}
-              onPress={() => setSelectedStopId(stop.id)}
-              // Marqueur personnalisé figé : évite de le redessiner en continu (performances Android).
-              tracksViewChanges={false}
-            >
-              <StopMarker selected={stop.id === selectedStopId} />
-            </Marker>
-          ))}
-          {vehicles.map((vehicle) => {
-            const badge = lineBadges.get(vehicle.lineId);
-            // Ligne qui n'est plus affichée (nouvelle recherche en cours) : pas de marqueur.
-            return badge ? (
-              <LiveBusMarker
-                key={vehicle.id}
-                vehicle={vehicle}
-                code={badge.code}
-                color={badge.color}
-              />
-            ) : null;
-          })}
-        </MapView>
+        {canShowMap ? (
+          <MapView
+            ref={mapRef}
+            style={StyleSheet.absoluteFill}
+            initialRegion={{ ...MAHDIA, ...ZOOM }}
+            customMapStyle={scheme === 'dark' ? darkMapStyle : []}
+            showsUserLocation={location.status === 'granted'}
+            showsMyLocationButton
+            onRegionChangeComplete={onRegionChangeComplete}
+            onPress={() => setSelectedStopId(null)}
+            // Appui long : proposer un arrêt manquant à cet endroit.
+            onLongPress={(event) =>
+              router.push({
+                pathname: '/stops/propose',
+                params: {
+                  lat: String(event.nativeEvent.coordinate.latitude),
+                  lng: String(event.nativeEvent.coordinate.longitude),
+                },
+              })
+            }
+          >
+            {stops.map((stop) => (
+              <Marker
+                // La sélection fait partie de la clé : le marqueur (figé, voir
+                // tracksViewChanges) est recréé quand on le sélectionne.
+                key={`${stop.id}-${stop.id === selectedStopId}`}
+                coordinate={{ latitude: stop.latitude, longitude: stop.longitude }}
+                title={localizedName(stop, locale)}
+                onPress={() => setSelectedStopId(stop.id)}
+                // Marqueur personnalisé figé : évite de le redessiner en continu (performances Android).
+                tracksViewChanges={false}
+              >
+                <StopMarker selected={stop.id === selectedStopId} />
+              </Marker>
+            ))}
+            {vehicles.map((vehicle) => {
+              const badge = lineBadges.get(vehicle.lineId);
+              // Ligne qui n'est plus affichée (nouvelle recherche en cours) : pas de marqueur.
+              return badge ? (
+                <LiveBusMarker
+                  key={vehicle.id}
+                  vehicle={vehicle}
+                  code={badge.code}
+                  color={badge.color}
+                />
+              ) : null;
+            })}
+          </MapView>
+        ) : (
+          // Build sans clé Google Maps : la carte ferait planter l'app (src/config/maps.ts).
+          <EmptyState
+            icon="map-outline"
+            title={t('map.unavailable')}
+            message={t('map.unavailableHint')}
+          />
+        )}
 
         <Pressable
           accessibilityRole="button"
@@ -167,7 +180,7 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
 
-        {canSearchHere ? (
+        {canShowMap && canSearchHere ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => setManualCenter(mapCenter)}

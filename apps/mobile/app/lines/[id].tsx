@@ -25,6 +25,7 @@ import { LineBadge } from '@/components/LineBadge';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { StopMarker } from '@/components/StopMarker';
+import { mapsAvailable } from '@/config/maps';
 import { lineSummaryOf } from '@/favorites/favorites';
 import { useServiceClock } from '@/hooks/useServiceClock';
 import { currentLocale } from '@/i18n';
@@ -94,6 +95,8 @@ function LineContent({ line }: { line: LineDetail }) {
   const locale = currentLocale();
   const clock = useServiceClock();
   const [directionId, setDirectionId] = useState(line.directions[0]?.id ?? '');
+  // Calculé une fois : la configuration du build ne change pas pendant que l'app tourne.
+  const [canShowMap] = useState(mapsAvailable);
   const direction = line.directions.find((d) => d.id === directionId) ?? line.directions[0];
 
   // Calculs faits sur le téléphone avec les fonctions partagées : marchent hors ligne.
@@ -161,32 +164,46 @@ function LineContent({ line }: { line: LineDetail }) {
       ) : null}
 
       <View style={[styles.map, { borderColor: colors.border }]}>
-        <MapView
-          style={StyleSheet.absoluteFill}
-          customMapStyle={scheme === 'dark' ? darkMapStyle : []}
-          // Aperçu fixe : évite les conflits avec le défilement de l'écran.
-          scrollEnabled={false}
-          zoomEnabled={false}
-          rotateEnabled={false}
-          pitchEnabled={false}
-          initialRegion={regionFor(coordinates)}
-        >
-          <Polyline coordinates={coordinates} strokeColor={line.color} strokeWidth={4} />
-          {direction.stops.map(({ stop }) => (
-            <Marker
-              key={stop.id}
-              coordinate={{ latitude: stop.latitude, longitude: stop.longitude }}
-              // Nom de l'arrêt : lu par le lecteur d'écran, affiché au toucher.
-              title={localizedName(stop, locale)}
-              tracksViewChanges={false}
-            >
-              <StopMarker />
-            </Marker>
-          ))}
-          {vehicles.map((vehicle) => (
-            <LiveBusMarker key={vehicle.id} vehicle={vehicle} code={line.code} color={line.color} />
-          ))}
-        </MapView>
+        {canShowMap ? (
+          <MapView
+            style={StyleSheet.absoluteFill}
+            customMapStyle={scheme === 'dark' ? darkMapStyle : []}
+            // Aperçu fixe : évite les conflits avec le défilement de l'écran.
+            scrollEnabled={false}
+            zoomEnabled={false}
+            rotateEnabled={false}
+            pitchEnabled={false}
+            initialRegion={regionFor(coordinates)}
+          >
+            <Polyline coordinates={coordinates} strokeColor={line.color} strokeWidth={4} />
+            {direction.stops.map(({ stop }) => (
+              <Marker
+                key={stop.id}
+                coordinate={{ latitude: stop.latitude, longitude: stop.longitude }}
+                // Nom de l'arrêt : lu par le lecteur d'écran, affiché au toucher.
+                title={localizedName(stop, locale)}
+                tracksViewChanges={false}
+              >
+                <StopMarker />
+              </Marker>
+            ))}
+            {vehicles.map((vehicle) => (
+              <LiveBusMarker
+                key={vehicle.id}
+                vehicle={vehicle}
+                code={line.code}
+                color={line.color}
+              />
+            ))}
+          </MapView>
+        ) : (
+          // Build sans clé Google Maps : la carte ferait planter l'app (src/config/maps.ts).
+          <EmptyState
+            icon="map-outline"
+            title={t('map.unavailable')}
+            message={t('map.unavailableHint')}
+          />
+        )}
       </View>
 
       <Button

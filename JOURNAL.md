@@ -2607,3 +2607,48 @@ Expo Go. Branche `fix/essai-telephone`, un commit par point.
 - **Tester** : dans Expo Go, plus aucune erreur au démarrage ; Profil →
   Notifications affiche « Non reçues dans Expo Go : il faut le build de
   développement. ».
+
+### Google Maps : le build EAS plantait sur la carte sans clé
+
+- **Cause** : sans clé « Maps SDK for Android », Google Maps lève une erreur
+  native dès la création de la carte : l'app plante, sans que JavaScript
+  puisse l'intercepter. Seul Expo Go a sa propre clé. Or `app.config.ts`
+  affirmait que le build de développement s'en passait, et seul le profil
+  `production` exigeait la clé ; l'app créait la carte sans vérifier.
+- **Fait** :
+  - `app.config.ts` : `easBuildProfile()` ; sur la machine de build EAS, le
+    profil `preview` (et tout profil autre que `development`) est refusé
+    sans `GOOGLE_MAPS_API_KEY`, avec la commande `eas env:create` à lancer ;
+    `development` affiche un avertissement ; `production` inchangé (liste
+    complète). Nouveau `extra.googleMapsConfigured` (le build a-t-il une
+    clé ?) ;
+  - `src/config/maps.ts`, `mapsAvailable()` : Expo Go ou iPhone → oui ;
+    build Android → seulement avec une clé ;
+  - Carte et détail d'une ligne : sans clé, la carte n'est pas créée, un
+    message la remplace (« Carte indisponible dans cette version de l'app. »,
+    fr/ar) ; la liste des arrêts proches, les horaires et « Je suis dans le
+    bus » restent disponibles ; « Rechercher dans cette zone » est masqué ;
+  - docs : `apps/mobile/README.md` (clé du build de développement, aussi dans
+    `.env.local` ; paragraphe « Publier » remis dans la liste numérotée),
+    `apps/mobile/.env.example`.
+- **Limite** : dans un build de développement, la configuration lue par l'app
+  vient du PC (`expo start`). Si la clé est dans le build mais pas dans
+  `.env.local`, le message s'affiche à la place de la carte : on ne plante
+  jamais, mais il faut ajouter la clé aux deux endroits.
+- **Tests** : `appConfig.test.ts` (6 nouveaux tests), `src/config/maps.test.ts`
+  (nouveau, 4 tests), écran Carte sans clé dans `screens.test.tsx`. Ils
+  échouaient avant la correction (pas de refus pour preview, pas
+  d'avertissement, pas d'indicateur, module absent).
+- **Vérifié** avec `npx expo config` : preview sans clé refusé (message et
+  commande), preview avec clé accepté, development sans clé averti, PC sans
+  clé : `googleMapsConfigured` faux.
+- **Fichiers** : `apps/mobile/app.config.ts`, `apps/mobile/src/config/maps.ts`
+  (nouveau), `apps/mobile/src/config/maps.test.ts` (nouveau),
+  `apps/mobile/src/config/appConfig.test.ts`, `apps/mobile/app/(tabs)/index.tsx`,
+  `apps/mobile/app/lines/[id].tsx`, `apps/mobile/src/screens.test.tsx`,
+  `apps/mobile/src/i18n/locales/fr.json`, `apps/mobile/src/i18n/locales/ar.json`,
+  `apps/mobile/README.md`, `apps/mobile/.env.example`, `JOURNAL.md`.
+- **À faire** : créer la clé Google Maps (README, « Publier sur Google
+  Play », étape 1) et la déclarer dans les environnements `development`,
+  `preview` et `production` d'EAS ; pour le build de développement, l'ajouter
+  aussi dans `apps/mobile/.env.local`.
