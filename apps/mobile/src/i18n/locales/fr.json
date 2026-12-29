@@ -340,7 +340,8 @@
     "ridesNone": "Aucun trajet proposé pour le moment.",
     "ridesError": "Impossible de charger les trajets.",
     "offerRide": "Proposer un trajet",
-    "myRides": "Mes covoiturages"
+    "myRides": "Mes covoiturages",
+    "myRidesError": "Impossible de charger tes covoiturages."
   },
   "rides": {
     "title": "Covoiturage",

@@ -2019,3 +2019,24 @@ feat: sécurité, vie privée, import GTFS et déploiement
 - deploy/ : image API non-root, Compose (migrations, Caddy HTTPS, sauvegardes), docs/DEPLOIEMENT.md
 - CI GitHub Actions, Dependabot, seuils de couverture, test de charge (tri des lignes 70 % plus rapide)
 ```
+
+---
+
+## Relecture du code — suites (28/12/2026)
+
+Les points 1 à 17 de la relecture sont décrits dans leurs messages de commit
+(branche `fix/relecture`, fusionnée dans `main`). Une sous-section par point
+traité ensuite.
+
+### Point 17 (suite) — « Réessayer » sur les alertes et « Mes covoiturages »
+
+- **Fait** : l'erreur de chargement des alertes (onglet Alertes) a maintenant un
+  bouton « Réessayer ». « Mes covoiturages » (écran Alternatives) n'affichait
+  rien en cas d'erreur : il affiche sa carte avec un message et « Réessayer ».
+  Nouvelle clé `alternatives.myRidesError` (fr et ar).
+- **Fichiers** : `apps/mobile/app/(tabs)/alerts.tsx`,
+  `apps/mobile/app/alternatives.tsx`, `apps/mobile/src/i18n/locales/fr.json`,
+  `ar.json`, `apps/mobile/src/screens.test.tsx`.
+- **Tester** : `pnpm --filter @buslive/mobile test` ; à la main, en mode avion,
+  ouvrir l'onglet Alertes et l'écran Alternatives (connecté), puis « Réessayer »
+  une fois le réseau revenu.

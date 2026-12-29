@@ -182,6 +182,16 @@ describe('Alertes', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Réessayer' }));
     expect(fetchNotifications).toHaveBeenCalledTimes(2);
   });
+
+  it('alertes en erreur : message et « Réessayer »', async () => {
+    jest.mocked(fetchAlerts).mockRejectedValue(new NetworkError());
+    jest.mocked(fetchNotifications).mockResolvedValue({ items: [], unread: 0 });
+    await renderScreen(<AlertsScreen />);
+
+    expect(await screen.findByText('Impossible de charger tes alertes.')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(fetchAlerts).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('Alternatives', () => {
@@ -194,6 +204,19 @@ describe('Alternatives', () => {
 
     expect(await screen.findByText('Impossible de charger les trajets.')).toBeTruthy();
     expect(screen.queryByText('Aucun trajet proposé pour le moment.')).toBeNull();
+  });
+
+  it('« Mes covoiturages » en erreur : message et « Réessayer »', async () => {
+    jest.mocked(fetchLocalities).mockResolvedValue([]);
+    jest.mocked(fetchNearbyLouage).mockResolvedValue([]);
+    jest.mocked(searchRides).mockResolvedValue([]);
+    jest.mocked(fetchMyRides).mockRejectedValue(new NetworkError());
+    await renderScreen(<AlternativesScreen />);
+
+    expect(await screen.findByText('Impossible de charger tes covoiturages.')).toBeTruthy();
+    expect(screen.getByText('Mes covoiturages')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(fetchMyRides).toHaveBeenCalledTimes(2);
   });
 });
 
