@@ -2513,3 +2513,25 @@ buslive-db-1` doit afficher `127.0.0.1:5432` ; sur le téléphone, l'app doit
 - **Fichiers** : `docs/DEPLOIEMENT.md`, `README.md`, `JOURNAL.md`.
 - **Tester** : `pnpm format:check` ; en développement, créer un compte dans
   l'app, puis ouvrir sur le PC le lien affiché dans la console de l'API.
+
+### Point 26 — Une seule version de Node, lue dans .nvmrc (29/12/2026)
+
+- **Problème** : `.nvmrc` indiquait « 22 » (nvm aurait pris la dernière 22.x),
+  alors que la CI (`NODE_VERSION: '22.19.0'`) et les images Docker
+  (`node:22.19-…`) utilisent 22.19. Deux sources pour la même version.
+- **Fait** :
+  - `.nvmrc` : `22.19.0` (version exacte des postes, de la CI et des images) ;
+  - CI : les deux jobs qui installent Node (`quality`, `e2e`) lisent la
+    version avec `node-version-file: .nvmrc` ; la variable `NODE_VERSION`
+    est supprimée. `actions/checkout@v7`, `actions/setup-node@v7` et
+    `actions/cache@v6` sont gardés ;
+  - commentaires des deux Dockerfiles et du `ci.yml` : pour changer de
+    version, modifier `.nvmrc`, puis `deploy/api.Dockerfile` et
+    `deploy/caddy.Dockerfile` (une étiquette d'image Docker ne peut pas lire
+    `.nvmrc`) ;
+  - `README.md` (prérequis) : version de référence 22.19.0, minimum 22.18
+    (`engines`, inchangé).
+- **Fichiers** : `.nvmrc`, `.github/workflows/ci.yml`, `deploy/api.Dockerfile`,
+  `deploy/caddy.Dockerfile`, `README.md`, `JOURNAL.md`.
+- **Tester** : `nvm use` (ou `fnm use`) dans le dossier doit choisir 22.19.0 ;
+  sur GitHub, l'étape « Setup Node » de la CI doit afficher 22.19.0.

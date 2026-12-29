@@ -30,7 +30,8 @@ charge : [docs/SECURITE.md](docs/SECURITE.md) ; import des vraies lignes :
 
 ## Prérequis
 
-- **Node.js 22.18 ou plus** (voir `.nvmrc`)
+- **Node.js 22.18 ou plus** ; version de référence dans `.nvmrc` (22.19.0, la
+  même en CI et dans les images Docker)
 - **Corepack** (fourni avec Node) pour pnpm
 - **Docker Desktop** (PostgreSQL + PostGIS)
 - **Git**

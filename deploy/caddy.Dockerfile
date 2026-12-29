@@ -2,6 +2,7 @@
 # À construire depuis la RACINE du dépôt (fait par docker compose).
 
 # --- Construction de l'admin (fichiers statiques) ---------------------------------
+# Même version de Node qu'en développement et en CI (.nvmrc).
 FROM node:22.19-bookworm-slim AS admin
 ENV HUSKY=0 CI=true
 # Magasin pnpm dans un cache de BuildKit (voir --mount plus bas) : les paquets déjà

@@ -18,8 +18,9 @@ permissions:
 
 env:
   HUSKY: '0'
-  # Même version que sur les postes de développement et dans les images Docker.
-  NODE_VERSION: '22.19.0'
+# Version de Node : lue dans .nvmrc (node-version-file), la même que sur les postes
+# de développement et dans les images Docker. Pour en changer : .nvmrc, puis
+# deploy/api.Dockerfile et deploy/caddy.Dockerfile.
 
 jobs:
   quality:
@@ -30,7 +31,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           # Le cache pnpm est géré plus bas (actions/cache) : on coupe le cache automatique de setup-node.
           package-manager-cache: false
       - run: corepack enable
@@ -83,7 +84,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           # Le cache pnpm est géré plus bas (actions/cache) : on coupe le cache automatique de setup-node.
           package-manager-cache: false
       - run: corepack enable
