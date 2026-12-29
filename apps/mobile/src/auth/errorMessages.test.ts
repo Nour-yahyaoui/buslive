@@ -47,9 +47,22 @@ describe('authErrorMessage', () => {
     [new ApiError(401, ''), 'Email ou mot de passe incorrect.'],
     [new ApiError(409, ''), 'Un compte existe déjà avec cet email.'],
     [new ApiError(429, ''), 'Trop de tentatives. Réessaie dans quelques instants.'],
+    // 403 à la connexion : compte suspendu par la modération (checkNotSuspended de l'API).
+    [new ApiError(403, ''), 'Ce compte est suspendu. Contacte l’équipe BusLive.'],
     [new NetworkError(), 'Impossible de joindre le serveur. Vérifie ta connexion.'],
     [new Error('autre'), 'Une erreur est survenue.'],
   ])('%s → message adapté', (error, expected) => {
     expect(authErrorMessage(error, i18n.t)).toBe(expected);
+  });
+
+  it('compte suspendu : message en arabe', async () => {
+    await i18n.changeLanguage('ar');
+    try {
+      expect(authErrorMessage(new ApiError(403, ''), i18n.t)).toBe(
+        'تم تعليق هذا الحساب. تواصل مع فريق BusLive.',
+      );
+    } finally {
+      await i18n.changeLanguage('fr');
+    }
   });
 });

@@ -2535,3 +2535,142 @@ buslive-db-1` doit afficher `127.0.0.1:5432` ; sur le téléphone, l'app doit
   `deploy/caddy.Dockerfile`, `README.md`, `JOURNAL.md`.
 - **Tester** : `nvm use` (ou `fnm use`) dans le dossier doit choisir 22.19.0 ;
   sur GitHub, l'étape « Setup Node » de la CI doit afficher 22.19.0.
+
+### Compte suspendu : message clair à la connexion (29/12/2026)
+
+- **Problème** : un compte suspendu par la modération qui se connecte dans
+  l'app voyait « Une erreur est survenue. ». L'API refuse pourtant avec un 403
+  précis (`checkNotSuspended`), mais `authErrorMessage` ne traitait pas ce code.
+- **Fait** :
+  - `authErrorMessage` : 403 → `auth.errors.suspended`. Pour l'app, c'est le
+    seul refus 403 de `/auth/login` (les autres 403 concernent la connexion web
+    de l'admin), et l'inscription n'en renvoie pas ;
+  - textes : « Ce compte est suspendu. Contacte l’équipe BusLive. » et
+    « تم تعليق هذا الحساب. تواصل مع فريق BusLive. » (à faire relire par une
+    personne arabophone) ;
+  - tests écrits d'abord, vus en échec : `errorMessages.test.ts` (français et
+    arabe) et l'écran de connexion dans `accountFlows.test.tsx` (le message
+    affiché est celui de l'app, pas le texte de l'API).
+- **Fichiers** : `apps/mobile/src/auth/errorMessages.ts`,
+  `apps/mobile/src/auth/errorMessages.test.ts`, `apps/mobile/src/accountFlows.test.tsx`,
+  `apps/mobile/src/i18n/locales/fr.json`, `apps/mobile/src/i18n/locales/ar.json`,
+  `JOURNAL.md`.
+- **Tester** : `pnpm test` ; à la main, suspendre un compte dans l'admin
+  (Comptes), puis essayer de s'y connecter dans l'app.
+
+## Essai sur téléphone (Expo Go) — corrections (29/12/2026)
+
+Problèmes trouvés par Ines en ouvrant l'app sur son téléphone Android avec
+Expo Go. Branche `fix/essai-telephone`, un commit par point.
+
+### Sens d'écriture : le français s'affichait de droite à gauche
+
+- **Cause** : au démarrage, Android calcule
+  `isRTL = forceRTL || (allowRTL && langue du téléphone en RTL)` (`I18nUtil`
+  de React Native, même règle sur iOS). `requestDirection` appelait toujours
+  `allowRTL(true)` puis `forceRTL(false)` pour le français : sur un téléphone
+  en arabe, l'interface restait donc de droite à gauche, même après le
+  redémarrage. Le garde-fou anti-boucle enregistrait alors « ltr » et ne
+  s'effaçait jamais (il ne l'est que quand le sens est bon) : à chaque
+  démarrage suivant, l'app abandonnait sans réessayer. Dans Expo Go, ces deux
+  réglages sont ceux d'Expo Go, partagés par tous les projets et gardés d'une
+  session à l'autre.
+- **Fait** :
+  - `requestDirection` fixe `allowRTL` ET `forceRTL` d'après la langue de
+    l'app (les deux à `false` en français, à `true` en arabe) : le sens ne
+    dépend plus ni du téléphone ni d'un réglage laissé dans Expo Go ;
+  - garde-fou daté (`{ direction, at }`), valable 60 s : il évite toujours
+    une boucle de redémarrages, mais un garde-fou d'un démarrage précédent (ou
+    de l'ancien format) n'empêche plus la correction.
+- **Tests** : nouveau `src/i18n/direction.test.ts` (9 tests), qui reproduit la
+  règle d'Android (réglages gardés, langue du téléphone, sens lu au
+  démarrage). 4 échouaient avant la correction : français sur un téléphone en
+  arabe, retour de l'arabe au français, ancien garde-fou, changement de
+  langue dans le Profil.
+- **Fichiers** : `apps/mobile/src/i18n/direction.ts`,
+  `apps/mobile/src/i18n/direction.test.ts` (nouveau), `apps/mobile/README.md`,
+  `JOURNAL.md`.
+- **Tester** : ouvrir l'app dans Expo Go, langue française : titres à gauche,
+  onglets dans l'ordre Carte → Profil de gauche à droite. Passer en arabe dans
+  le Profil (redémarrage), puis revenir au français.
+
+### Notifications : « Cannot find native module 'ExpoTopicSubscriptionModule' » dans Expo Go
+
+- **Cause** (deux défauts) :
+  - `isExpoGo()` comparait `Constants.executionEnvironment` à « storeClient ».
+    Cette valeur désigne aussi un build de développement (d'après
+    expo-constants), et avec le SDK 58 elle ne valait pas « storeClient » dans
+    Expo Go : `pushSupport()` répondait « supported », et l'app chargeait
+    expo-notifications. Le test officiel est `isRunningInExpoGo()` d'`expo`
+    (présence du module natif « ExpoGo »), celui d'expo-notifications lui-même ;
+  - au chargement, expo-notifications appelle `requireNativeModule` pour 13
+    modules natifs, dont `ExpoTopicSubscriptionModule`, absent d'Expo Go.
+    L'erreur ne pouvait pas être interceptée : Metro signale
+    (`ErrorUtils.reportFatalError`) un module qui échoue à son chargement, même
+    si la promesse de `import()` a un `.catch()`.
+- **Fait** :
+  - `isExpoGo()` → `isRunningInExpoGo()` (sert aussi au partage en direct :
+    l'arrière-plan est bien utilisé dans un build de développement) ;
+  - `pushSupport()` vérifie, sans erreur (`requireOptionalNativeModule`), que
+    les 13 modules natifs sont là ; sinon nouvel état « unavailable », avec un
+    message dans le Profil et l'onglet Alertes (fr/ar) ;
+  - `load()` refuse de charger le module si `pushSupport()` n'est pas
+    « supported » (erreur ordinaire, interceptée par les appelants) ;
+  - `PushProvider` calcule `pushSupport()` une seule fois.
+- **Tests** : nouveau `src/notifications/push.test.ts` (6 tests) ; 3
+  échouaient avant la correction (Expo Go détecté, état « expoGo », état
+  « unavailable »). Un test compare la liste des modules natifs aux fichiers
+  d'expo-notifications : une mise à jour qui en ajoute un le fait échouer.
+- **Fichiers** : `apps/mobile/src/live/environment.ts`,
+  `apps/mobile/src/notifications/push.ts`, `apps/mobile/src/notifications/push.test.ts`
+  (nouveau), `apps/mobile/src/notifications/PushProvider.tsx`,
+  `apps/mobile/app/(tabs)/alerts.tsx`, `apps/mobile/src/i18n/locales/fr.json`,
+  `apps/mobile/src/i18n/locales/ar.json`, `apps/mobile/README.md`, `JOURNAL.md`.
+- **Tester** : dans Expo Go, plus aucune erreur au démarrage ; Profil →
+  Notifications affiche « Non reçues dans Expo Go : il faut le build de
+  développement. ».
+
+### Google Maps : le build EAS plantait sur la carte sans clé
+
+- **Cause** : sans clé « Maps SDK for Android », Google Maps lève une erreur
+  native dès la création de la carte : l'app plante, sans que JavaScript
+  puisse l'intercepter. Seul Expo Go a sa propre clé. Or `app.config.ts`
+  affirmait que le build de développement s'en passait, et seul le profil
+  `production` exigeait la clé ; l'app créait la carte sans vérifier.
+- **Fait** :
+  - `app.config.ts` : `easBuildProfile()` ; sur la machine de build EAS, le
+    profil `preview` (et tout profil autre que `development`) est refusé
+    sans `GOOGLE_MAPS_API_KEY`, avec la commande `eas env:create` à lancer ;
+    `development` affiche un avertissement ; `production` inchangé (liste
+    complète). Nouveau `extra.googleMapsConfigured` (le build a-t-il une
+    clé ?) ;
+  - `src/config/maps.ts`, `mapsAvailable()` : Expo Go ou iPhone → oui ;
+    build Android → seulement avec une clé ;
+  - Carte et détail d'une ligne : sans clé, la carte n'est pas créée, un
+    message la remplace (« Carte indisponible dans cette version de l'app. »,
+    fr/ar) ; la liste des arrêts proches, les horaires et « Je suis dans le
+    bus » restent disponibles ; « Rechercher dans cette zone » est masqué ;
+  - docs : `apps/mobile/README.md` (clé du build de développement, aussi dans
+    `.env.local` ; paragraphe « Publier » remis dans la liste numérotée),
+    `apps/mobile/.env.example`.
+- **Limite** : dans un build de développement, la configuration lue par l'app
+  vient du PC (`expo start`). Si la clé est dans le build mais pas dans
+  `.env.local`, le message s'affiche à la place de la carte : on ne plante
+  jamais, mais il faut ajouter la clé aux deux endroits.
+- **Tests** : `appConfig.test.ts` (6 nouveaux tests), `src/config/maps.test.ts`
+  (nouveau, 4 tests), écran Carte sans clé dans `screens.test.tsx`. Ils
+  échouaient avant la correction (pas de refus pour preview, pas
+  d'avertissement, pas d'indicateur, module absent).
+- **Vérifié** avec `npx expo config` : preview sans clé refusé (message et
+  commande), preview avec clé accepté, development sans clé averti, PC sans
+  clé : `googleMapsConfigured` faux.
+- **Fichiers** : `apps/mobile/app.config.ts`, `apps/mobile/src/config/maps.ts`
+  (nouveau), `apps/mobile/src/config/maps.test.ts` (nouveau),
+  `apps/mobile/src/config/appConfig.test.ts`, `apps/mobile/app/(tabs)/index.tsx`,
+  `apps/mobile/app/lines/[id].tsx`, `apps/mobile/src/screens.test.tsx`,
+  `apps/mobile/src/i18n/locales/fr.json`, `apps/mobile/src/i18n/locales/ar.json`,
+  `apps/mobile/README.md`, `apps/mobile/.env.example`, `JOURNAL.md`.
+- **À faire** : créer la clé Google Maps (README, « Publier sur Google
+  Play », étape 1) et la déclarer dans les environnements `development`,
+  `preview` et `production` d'EAS ; pour le build de développement, l'ajouter
+  aussi dans `apps/mobile/.env.local`.

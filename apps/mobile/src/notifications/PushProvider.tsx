@@ -59,7 +59,8 @@ const PushContext = createContext<PushContextValue>({
 export function PushProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { state } = useAuth();
-  const support = pushSupport();
+  // Calculé une fois : les modules natifs ne changent pas pendant que l’app tourne.
+  const [support] = useState(pushSupport);
   const [permission, setPermission] = useState<PushPermission | null>(null);
   const [registrationFailed, setRegistrationFailed] = useState(false);
   const userId = state.status === 'signedIn' ? state.user.id : null;

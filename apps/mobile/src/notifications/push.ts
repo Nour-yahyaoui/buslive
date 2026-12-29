@@ -1,4 +1,5 @@
 import { NOTIFICATION_CHANNELS, type NotificationChannel } from '@buslive/shared';
+import { requireOptionalNativeModule } from 'expo';
 import type * as NotificationsModule from 'expo-notifications';
 import { Platform } from 'react-native';
 
@@ -8,9 +9,11 @@ import { isExpoGo } from '@/live/environment';
 /**
  * Accès aux notifications natives (expo-notifications), isolé ici.
  *
- * Le module est chargé À LA DEMANDE : dans Expo Go, on ne le charge jamais
- * (il y afficherait un avertissement à chaque démarrage, et la récupération du
- * jeton y lève une erreur sur Android).
+ * Le module est chargé À LA DEMANDE, et seulement si ses modules natifs sont
+ * là (pushSupport() === 'supported'). Sinon (Expo Go, build sans le module),
+ * le charger lèverait « Cannot find native module … » : Metro AFFICHE l'erreur
+ * d'un module qui échoue à son chargement, même si la promesse de import() est
+ * interceptée. Il ne faut donc jamais essayer.
  */
 
 /**
@@ -19,14 +22,44 @@ import { isExpoGo } from '@/live/environment';
  *   il faut le build de développement (EAS) ;
  * - « platform » : iPhone pas encore pris en charge (son jeton est un jeton
  *   Apple, et l'API n'envoie que par FCM) ;
+ * - « unavailable » : un module natif d'expo-notifications manque à ce build ;
  * - « supported » : build de développement ou app publiée, sur Android.
  */
-export type PushSupport = 'supported' | 'expoGo' | 'platform';
+export type PushSupport = 'supported' | 'expoGo' | 'platform' | 'unavailable';
+
+/** Erreur des fonctions ci-dessous quand les push ne sont pas pris en charge. */
+const UNAVAILABLE_MESSAGE = 'Notifications push indisponibles ici.';
+
+/**
+ * Modules natifs qu'expo-notifications exige DÈS SON CHARGEMENT sur Android
+ * (requireNativeModule dans ses fichiers build/*.native.js et *.android.js).
+ * Liste vérifiée par push.test.ts : une nouvelle version qui en ajoute un fait
+ * échouer le test.
+ */
+export const NOTIFICATION_NATIVE_MODULES = [
+  'ExpoBackgroundNotificationTasksModule',
+  'ExpoBadgeModule',
+  'ExpoNotificationCategoriesModule',
+  'ExpoNotificationChannelGroupManager',
+  'ExpoNotificationChannelManager',
+  'ExpoNotificationPermissionsModule',
+  'ExpoNotificationPresenter',
+  'ExpoNotificationScheduler',
+  'ExpoNotificationsEmitter',
+  'ExpoNotificationsHandlerModule',
+  'ExpoPushTokenManager',
+  'NotificationsServerRegistrationModule',
+  'ExpoTopicSubscriptionModule',
+] as const;
 
 export function pushSupport(): PushSupport {
   if (Platform.OS !== 'android') return 'platform';
   if (isExpoGo()) return 'expoGo';
-  return 'supported';
+  // Vérification sans erreur : requireOptionalNativeModule renvoie null si absent.
+  const missing = NOTIFICATION_NATIVE_MODULES.some(
+    (name) => requireOptionalNativeModule(name) === null,
+  );
+  return missing ? 'unavailable' : 'supported';
 }
 
 export type PushPermission = 'granted' | 'denied' | 'undetermined';
@@ -35,6 +68,8 @@ type Notifications = typeof NotificationsModule;
 let loaded: Promise<Notifications> | null = null;
 
 function load(): Promise<Notifications> {
+  // Jamais de chargement si les modules natifs manquent (voir en haut du fichier).
+  if (pushSupport() !== 'supported') return Promise.reject(new Error(UNAVAILABLE_MESSAGE));
   loaded ??= import('expo-notifications');
   return loaded;
 }

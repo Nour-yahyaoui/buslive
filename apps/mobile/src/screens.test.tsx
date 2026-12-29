@@ -50,7 +50,7 @@ jest.mock('react-native-maps', () => {
   const { View } = jest.requireActual('react-native');
   const MapView = forwardRef((props: object, ref: unknown) => {
     useImperativeHandle(ref, () => ({ animateToRegion: () => undefined }));
-    return createElement(View, props);
+    return createElement(View, { ...props, testID: 'map-view' });
   });
   return { __esModule: true, default: MapView, Marker: View };
 });
@@ -71,6 +71,9 @@ jest.mock('@/live/ShareProvider', () => ({
 // Build de développement (pas Expo Go) : l'information sur la localisation s'affiche.
 jest.mock('@/live/environment', () => ({ isExpoGo: () => false }));
 jest.mock('@/live/useLineVehicles', () => ({ useLineVehicles: jest.fn(() => []) }));
+// Carte Google Maps disponible (clé dans le build), sauf dans le test qui la retire.
+const mockMaps = { available: true };
+jest.mock('@/config/maps', () => ({ mapsAvailable: () => mockMaps.available }));
 jest.mock('@/favorites/useFavorites', () => ({ useFavorites: () => ({ favorites: undefined }) }));
 
 // Appels à l'API simulés (rien ne part sur le réseau).
@@ -133,6 +136,7 @@ beforeEach(() => {
   jest.mocked(useLocalSearchParams).mockReturnValue({});
   jest.mocked(fetchNearbyStops).mockResolvedValue([]);
   jest.mocked(useLineVehicles).mockReturnValue([]);
+  mockMaps.available = true;
 });
 
 async function renderScreen(ui: ReactElement, client?: QueryClient) {
@@ -298,6 +302,30 @@ describe('Carte', () => {
     await renderScreen(<MapScreen />);
 
     expect(await screen.findByLabelText('Bus de la ligne 10, en direct')).toBeTruthy();
+  });
+
+  it('build sans clé Google Maps : message à la place de la carte, arrêts proches toujours listés', async () => {
+    mockMaps.available = false;
+    jest.mocked(fetchNearbyStops).mockResolvedValue([
+      {
+        id: '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a',
+        code: 'rejiche-centre',
+        nameFr: 'Rejiche – Centre',
+        nameAr: 'رجيش – المركز',
+        latitude: 35.4705,
+        longitude: 11.0336,
+        locality: null,
+        distanceMeters: 120,
+        lines: [{ id: line.id, code: line.code, color: line.color }],
+      },
+    ]);
+    await renderScreen(<MapScreen />);
+
+    expect(await screen.findByText('Carte indisponible dans cette version de l’app.')).toBeTruthy();
+    // La carte native n'est pas créée : sans clé, elle ferait planter l'app.
+    expect(screen.queryByTestId('map-view')).toBeNull();
+    expect(screen.queryByText('Rechercher dans cette zone')).toBeNull();
+    expect(await screen.findByText('Rejiche – Centre')).toBeTruthy();
   });
 
   it('position refusée : bouton « Ouvrir les réglages »', async () => {

@@ -10,14 +10,21 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * GOOGLE_SERVICES_JSON (fichier) : google-services.json de Firebase, pour les
  * notifications push.
  *
- * GOOGLE_MAPS_API_KEY : clé « Maps SDK for Android », pour que la carte
- * s'affiche dans une version publiée (Expo Go et le build de développement
- * s'en passent). À restreindre à l'app dans Google Cloud (nom de package +
- * empreinte SHA-1 de la clé de signature).
+ * GOOGLE_MAPS_API_KEY : clé « Maps SDK for Android ». Seul Expo Go a sa propre
+ * clé : dans tout build natif (développement, preview, production), Google
+ * Maps fait PLANTER l'app à l'ouverture de la carte s'il n'y en a pas (erreur
+ * native, impossible à intercepter en JavaScript). À restreindre à l'app dans
+ * Google Cloud (nom de package + empreinte SHA-1 de la clé de signature).
+ * L'app sait si le build a une clé (extra.googleMapsConfigured) et affiche
+ * alors un message à la place de la carte (src/config/maps.ts).
  *
- * Build de production sur EAS : ces deux variables et EXPO_PUBLIC_API_URL
- * (https://…/api/v1) sont OBLIGATOIRES, sinon le build s'arrête avec la liste de
- * ce qui manque (assertReleaseConfig ci-dessous).
+ * Builds sur EAS (assertReleaseConfig ci-dessous) :
+ * - production : ces deux variables et EXPO_PUBLIC_API_URL (https://…/api/v1)
+ *   sont OBLIGATOIRES, sinon le build s'arrête avec la liste de ce qui manque ;
+ * - preview (et tout profil autre que development) : la clé Google Maps est
+ *   obligatoire ;
+ * - development : sans clé, un avertissement (la carte sera remplacée par un
+ *   message).
  *
  * Les fonctions de vérification sont ICI, et non dans un fichier importé : Expo
  * transpile app.config.ts, mais pas les fichiers TypeScript qu'il importerait.
@@ -35,15 +42,24 @@ function isSet(value: string | undefined): value is string {
 }
 
 /**
- * Build du profil « production », sur une machine de build EAS (EAS_BUILD).
- * « eas build » lit aussi cette configuration sur le PC, où les variables de
- * visibilité « secret » (GOOGLE_SERVICES_JSON) ne sont pas disponibles : y
- * vérifier refuserait un build correct.
+ * Profil EAS du build, seulement sur une machine de build EAS (EAS_BUILD) ;
+ * null ailleurs. « eas build » lit aussi cette configuration sur le PC, où les
+ * variables de visibilité « secret » (GOOGLE_SERVICES_JSON) ne sont pas
+ * disponibles : y vérifier refuserait un build correct.
  */
-export function isProductionEasBuild(env: BuildEnv): boolean {
+export function easBuildProfile(env: BuildEnv): string | null {
   const onEasBuilder = env.EAS_BUILD === 'true' || env.EAS_BUILD === '1';
-  return onEasBuilder && env.EAS_BUILD_PROFILE === 'production';
+  return onEasBuilder ? (env.EAS_BUILD_PROFILE ?? null) : null;
 }
+
+/** Build du profil « production », sur une machine de build EAS. */
+export function isProductionEasBuild(env: BuildEnv): boolean {
+  return easBuildProfile(env) === 'production';
+}
+
+/** Conséquence d'un build natif sans clé Google Maps. */
+const MAPS_KEY_CONSEQUENCE =
+  'Google Maps fait planter l’app à l’ouverture de la carte (seul Expo Go a sa propre clé)';
 
 /**
  * Problèmes de la configuration d'une version publiée (liste vide : tout va bien).
@@ -54,7 +70,7 @@ export function isProductionEasBuild(env: BuildEnv): boolean {
 export function releaseConfigProblems(env: BuildEnv): string[] {
   const problems: string[] = [];
   if (!isSet(env.GOOGLE_MAPS_API_KEY)) {
-    problems.push('GOOGLE_MAPS_API_KEY manquante : la carte resterait vide.');
+    problems.push(`GOOGLE_MAPS_API_KEY manquante : ${MAPS_KEY_CONSEQUENCE}.`);
   }
   if (!isSet(env.GOOGLE_SERVICES_JSON)) {
     problems.push(
@@ -86,20 +102,49 @@ export function releaseConfigProblems(env: BuildEnv): string[] {
 }
 
 /**
- * Arrête un build de production mal configuré, avec la liste de TOUS les
- * problèmes (une seule correction à faire, pas un aller-retour par variable).
- * Ne fait rien pour les autres builds (développement, preview, Expo Go, CI).
+ * Arrête un build EAS mal configuré :
+ * - production : avec la liste de TOUS les problèmes (une seule correction à
+ *   faire, pas un aller-retour par variable) ;
+ * - preview (et tout profil autre que development) : sans clé Google Maps ;
+ * - development : seulement un avertissement (warn) sans clé Google Maps.
+ * Ne fait rien hors d'une machine de build EAS (PC, Expo Go, CI).
  */
-export function assertReleaseConfig(env: BuildEnv): void {
-  if (!isProductionEasBuild(env)) return;
-  const problems = releaseConfigProblems(env);
-  if (problems.length === 0) return;
+export function assertReleaseConfig(
+  env: BuildEnv,
+  warn: (message: string) => void = console.warn,
+): void {
+  const profile = easBuildProfile(env);
+  if (profile === null) return;
+
+  if (profile === 'production') {
+    const problems = releaseConfigProblems(env);
+    if (problems.length === 0) return;
+    throw new Error(
+      [
+        'Build de production refusé : configuration incomplète.',
+        ...problems.map((problem) => `- ${problem}`),
+        'Variables à déclarer dans l’environnement « production » d’EAS (eas env:create),',
+        'voir apps/mobile/README.md, « Publier sur Google Play ».',
+      ].join('\n'),
+    );
+  }
+
+  if (isSet(env.GOOGLE_MAPS_API_KEY)) return;
+  if (profile === 'development') {
+    warn(
+      [
+        `Build de développement sans GOOGLE_MAPS_API_KEY : ${MAPS_KEY_CONSEQUENCE}.`,
+        'L’app affichera un message à la place de la carte. Voir apps/mobile/README.md,',
+        '« Build de développement (EAS) ».',
+      ].join('\n'),
+    );
+    return;
+  }
   throw new Error(
     [
-      'Build de production refusé : configuration incomplète.',
-      ...problems.map((problem) => `- ${problem}`),
-      'Variables à déclarer dans l’environnement « production » d’EAS (eas env:create),',
-      'voir apps/mobile/README.md, « Publier sur Google Play ».',
+      `Build « ${profile} » refusé, GOOGLE_MAPS_API_KEY manquante : ${MAPS_KEY_CONSEQUENCE}.`,
+      `À déclarer dans l’environnement « ${profile} » d’EAS :`,
+      `eas env:create --name GOOGLE_MAPS_API_KEY --environment ${profile} --visibility sensitive`,
     ].join('\n'),
   );
 }
@@ -115,9 +160,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       ...config.android,
       ...(googleServicesFile && { googleServicesFile }),
-      ...(googleMapsApiKey && {
+      ...(isSet(googleMapsApiKey) && {
         config: { ...config.android?.config, googleMaps: { apiKey: googleMapsApiKey } },
       }),
     },
+    // Lu par l'app (src/config/maps.ts) : sans clé, la carte est remplacée par un message.
+    extra: { ...config.extra, googleMapsConfigured: isSet(googleMapsApiKey) },
   };
 };

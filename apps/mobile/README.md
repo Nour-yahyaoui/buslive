@@ -58,8 +58,18 @@ BusLive ; le code JavaScript reste servi par ton PC (`pnpm dev:mobile`), comme a
    ```bash
    eas login
    eas init                                         # relie le projet à ton compte (ajoute un identifiant dans app.json)
+   eas env:create --name GOOGLE_MAPS_API_KEY --environment development --visibility sensitive
    eas build --profile development --platform android
    ```
+
+   **Clé Google Maps** : seul Expo Go a sa propre clé. Dans un build natif sans
+   clé, Google Maps fait planter l'app à l'ouverture de la carte. Sans
+   `GOOGLE_MAPS_API_KEY`, le build de développement est accepté avec un
+   avertissement, et l'app affiche un message à la place de la carte. Avec un
+   build de développement, la configuration lue par l'app vient du PC : ajoute
+   aussi la ligne `GOOGLE_MAPS_API_KEY=…` dans `apps/mobile/.env.local`, sinon
+   le message reste affiché. La même clé sert aux trois profils (voir « Publier
+   sur Google Play » pour la créer et la restreindre).
 
    Accepter la création de la clé de signature Android (gardée par Expo).
    L'offre gratuite peut faire attendre le build plusieurs dizaines de minutes.
@@ -165,8 +175,14 @@ dans l'onglet Alertes.
 ### Comment c'est construit
 
 - `src/notifications/push.ts` : seul fichier qui parle à `expo-notifications`. Le
-  module est **chargé à la demande**, jamais dans Expo Go (il y afficherait un
-  avertissement à chaque démarrage).
+  module est **chargé à la demande**, et seulement si tous ses modules natifs
+  sont présents (`NOTIFICATION_NATIVE_MODULES`, vérifiés par
+  `requireOptionalNativeModule`) : jamais dans Expo Go. Charger un module dont
+  le code natif manque affiche « Cannot find native module … », même si
+  l'erreur est interceptée. Expo Go est détecté par `isRunningInExpoGo()`
+  d'`expo` (`src/live/environment.ts`), pas par `Constants.executionEnvironment`.
+  Après une mise à jour d'expo-notifications, `push.test.ts` signale un nouveau
+  module natif à ajouter à la liste.
 - `PushProvider` : canaux Android (« Bus qui approche », « Perturbations »,
   « Mon compte »), enregistrement du téléphone à chaque démarrage (connecté et
   autorisé), ouverture du bon écran quand on touche une notification, et langue
@@ -221,8 +237,11 @@ src/
   dans l'une des deux langues. Les clés sont typées (`t('tabs.map')`).
 - **Arabe et RTL** : l'interface s'inverse automatiquement (`I18nManager`).
   Changer de sens d'écriture demande un redémarrage de l'app, géré dans
-  `src/i18n/direction.ts`. Les `<TextInput>` ne s'alignent pas seuls : utiliser
-  `TextField`.
+  `src/i18n/direction.ts`. Le sens suit toujours la langue de l'app, jamais
+  celle du téléphone : `allowRTL` et `forceRTL` sont fixés tous les deux à
+  chaque démarrage (Android passe en RTL si `allowRTL` est vrai et que le
+  téléphone est en arabe ; dans Expo Go, ces réglages sont partagés par tous les
+  projets). Les `<TextInput>` ne s'alignent pas seuls : utiliser `TextField`.
 - **Connexion** : le refresh token est dans `expo-secure-store` (coffre-fort du
   téléphone), l'access token seulement en mémoire. `apiRequest(path, { auth: true })`
   renouvelle l'accès automatiquement, avec **une seule requête `/auth/refresh` à
@@ -238,8 +257,11 @@ src/
   personnelles sauvegardées sont les favoris et les alertes : elles sont
   effacées à la déconnexion (`clearPersonalQueries`). Toute nouvelle donnée
   personnelle doit aussi être ajoutée à `PERSONAL_KEYS`.
-- **Carte** : Google Maps fonctionne dans Expo Go sans clé. Une version publiée
-  a besoin d'une clé « Maps SDK for Android » (voir « Publier sur Google Play »).
+- **Carte** : Google Maps fonctionne dans Expo Go sans clé. Tout build natif
+  (développement, preview, production) a besoin d'une clé « Maps SDK for
+  Android », sinon la carte ferait planter l'app : elle est alors remplacée par
+  un message (`mapsAvailable`, `src/config/maps.ts`, d'après
+  `extra.googleMapsConfigured` écrit par `app.config.ts`).
 - **Compte** : Profil → « Confidentialité » donne accès à la politique de
   confidentialité et à la suppression du compte (mot de passe demandé).
 
@@ -257,16 +279,20 @@ src/
 3. **Adresse de l'API** : `EXPO_PUBLIC_API_URL=https://<domaine>/api/v1` dans
    l'environnement `production` d'EAS.
 
-Ces trois variables sont **obligatoires** pour le profil `production` : s'il en
-manque une (ou si l'adresse n'est pas en `https://…/api/v1`), le build EAS
-s'arrête au début, avec la liste de ce qui manque (`assertReleaseConfig` dans
-`app.config.ts`). Sans cela, l'app publiée aurait une carte vide, aucune
-notification, ou planterait au premier appel à l'API. Les builds `development`
-et `preview` ne sont pas concernés. 4. **Play Console** : créer l'application, remplir le formulaire « Sécurité des
-données » et la déclaration de localisation en arrière-plan (brouillons dans
-`docs/SECURITE.md`), indiquer l'URL de la politique
-(`https://<domaine>/legal/privacy`) et celle de suppression du compte
-(`https://<domaine>/legal/account-deletion`).
+   Ces trois variables sont **obligatoires** pour le profil `production` :
+   s'il en manque une (ou si l'adresse n'est pas en `https://…/api/v1`), le
+   build EAS s'arrête au début, avec la liste de ce qui manque
+   (`assertReleaseConfig` dans `app.config.ts`). Sans cela, l'app publiée
+   planterait à l'ouverture de la carte, ne recevrait aucune notification, ou
+   planterait au premier appel à l'API. Le profil `preview` exige seulement la
+   clé Google Maps ; `development` avertit sans elle (voir « Build de
+   développement »).
+
+4. **Play Console** : créer l'application, remplir le formulaire « Sécurité des
+   données » et la déclaration de localisation en arrière-plan (brouillons dans
+   `docs/SECURITE.md`), indiquer l'URL de la politique
+   (`https://<domaine>/legal/privacy`) et celle de suppression du compte
+   (`https://<domaine>/legal/account-deletion`).
 
 ### À chaque version
 

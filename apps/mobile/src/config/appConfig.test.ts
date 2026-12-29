@@ -78,11 +78,55 @@ describe('assertReleaseConfig', () => {
   });
 
   it('laisse passer les autres builds, même sans aucune variable', () => {
-    expect(() => assertReleaseConfig({})).not.toThrow();
+    const warn = jest.fn();
+    expect(() => assertReleaseConfig({}, warn)).not.toThrow();
     expect(() =>
-      assertReleaseConfig({ EAS_BUILD: 'true', EAS_BUILD_PROFILE: 'development' }),
+      assertReleaseConfig({ EAS_BUILD: 'true', EAS_BUILD_PROFILE: 'development' }, warn),
     ).not.toThrow();
-    expect(() => assertReleaseConfig(GOOD_RELEASE)).not.toThrow();
+    expect(() => assertReleaseConfig(GOOD_RELEASE, warn)).not.toThrow();
+  });
+});
+
+describe('assertReleaseConfig : clé Google Maps des builds EAS', () => {
+  // Sans clé, Google Maps fait planter l'app native à l'ouverture de la carte
+  // (seul Expo Go a sa propre clé).
+  const onEas = (profile: string, key?: string): BuildEnv => ({
+    EAS_BUILD: 'true',
+    EAS_BUILD_PROFILE: profile,
+    GOOGLE_MAPS_API_KEY: key,
+  });
+
+  it('refuse un build preview sans clé', () => {
+    expect(() => assertReleaseConfig(onEas('preview'), jest.fn())).toThrow(
+      /Build « preview » refusé[\s\S]*GOOGLE_MAPS_API_KEY manquante/,
+    );
+    expect(() => assertReleaseConfig(onEas('preview', '  '), jest.fn())).toThrow(
+      /GOOGLE_MAPS_API_KEY/,
+    );
+  });
+
+  it('accepte un build preview avec la clé (Firebase et adresse https non exigés)', () => {
+    const warn = jest.fn();
+    expect(() => assertReleaseConfig(onEas('preview', 'cle-de-test'), warn)).not.toThrow();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('build de développement sans clé : avertissement, pas de refus', () => {
+    const warn = jest.fn();
+    expect(() => assertReleaseConfig(onEas('development'), warn)).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/GOOGLE_MAPS_API_KEY/));
+  });
+
+  it('build de développement avec la clé : aucun avertissement', () => {
+    const warn = jest.fn();
+    assertReleaseConfig(onEas('development', 'cle-de-test'), warn);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('sur le PC (« eas build », « expo start ») : ni refus ni avertissement', () => {
+    const warn = jest.fn();
+    expect(() => assertReleaseConfig({ EAS_BUILD_PROFILE: 'preview' }, warn)).not.toThrow();
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
@@ -101,5 +145,12 @@ describe('app.config.ts', () => {
   it('accepte un build de production complet et y met la clé', () => {
     process.env = { ...saved, ...GOOD_RELEASE };
     expect(appConfig(context).android?.config?.googleMaps?.apiKey).toBe('cle-de-test');
+  });
+
+  it('indique à l’app si le build a une clé Google Maps (extra.googleMapsConfigured)', () => {
+    process.env = { ...saved, ...GOOD_RELEASE };
+    expect(appConfig(context).extra?.googleMapsConfigured).toBe(true);
+    process.env = { ...saved, GOOGLE_MAPS_API_KEY: '' };
+    expect(appConfig(context).extra?.googleMapsConfigured).toBe(false);
   });
 });

@@ -149,6 +149,8 @@ describe('Connexion', () => {
   it.each([
     [new ApiError(401, 'Identifiants invalides'), 'Email ou mot de passe incorrect.'],
     [new ApiError(429, 'Trop de requêtes'), 'Trop de tentatives. Réessaie dans quelques instants.'],
+    // Compte suspendu : le message vient de l'app (traduit), pas du texte de l'API.
+    [new ApiError(403, 'Forbidden'), 'Ce compte est suspendu. Contacte l’équipe BusLive.'],
     [new NetworkError(), 'Impossible de joindre le serveur. Vérifie ta connexion.'],
   ])('refus (%s) : message, on reste sur l’écran', async (error, message) => {
     mockAuth.login.mockRejectedValue(error);

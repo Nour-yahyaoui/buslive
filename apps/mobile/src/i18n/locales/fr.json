@@ -24,6 +24,8 @@
     "nearbyStops": "Arrêts proches",
     "noStopsNearby": "Aucun arrêt dans les environs.",
     "searchHere": "Rechercher dans cette zone",
+    "unavailable": "Carte indisponible dans cette version de l’app.",
+    "unavailableHint": "Les arrêts et les horaires restent disponibles.",
     "locationDenied": "Position non autorisée : la carte est centrée sur Mahdia.",
     "stopsError": "Impossible de charger les arrêts proches.",
     "liveBus": "Bus de la ligne {{code}}, en direct"
@@ -87,7 +89,8 @@
     "liveOnly": "« Bus qui approche » ne marche que si un passager partage la position du bus.",
     "pushDenied": "Notifications refusées : tes alertes s’affichent seulement ici.",
     "pushExpoGo": "Expo Go ne reçoit pas les notifications push : tes alertes s’affichent seulement ici.",
-    "pushPlatform": "Notifications push pas encore disponibles sur iPhone : tes alertes s’affichent ici."
+    "pushPlatform": "Notifications push pas encore disponibles sur iPhone : tes alertes s’affichent ici.",
+    "pushUnavailable": "Notifications push non disponibles dans cette version de l’app : tes alertes s’affichent seulement ici."
   },
   "profile": {
     "title": "Profil",
@@ -120,7 +123,8 @@
     "errors": {
       "invalidCredentials": "Email ou mot de passe incorrect.",
       "emailTaken": "Un compte existe déjà avec cet email.",
-      "tooManyAttempts": "Trop de tentatives. Réessaie dans quelques instants."
+      "tooManyAttempts": "Trop de tentatives. Réessaie dans quelques instants.",
+      "suspended": "Ce compte est suspendu. Contacte l’équipe BusLive."
     },
     "validation": {
       "required": "Champ obligatoire.",
@@ -322,6 +326,7 @@
       "undetermined": "Pas encore autorisées.",
       "expoGo": "Non reçues dans Expo Go : il faut le build de développement.",
       "platform": "Pas encore disponibles sur iPhone.",
+      "unavailable": "Non disponibles dans cette version de l’app.",
       "failed": "Ce téléphone n’a pas pu être enregistré (Firebase non configuré ?)."
     },
     "allow": "Autoriser les notifications",
