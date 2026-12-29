@@ -2486,3 +2486,30 @@ buslive-db-1` doit afficher `127.0.0.1:5432` ; sur le téléphone, l'app doit
 - **Fichiers** : `apps/mobile/src/accountFlows.test.tsx` (nouveau),
   `apps/admin/src/pages/moderation.test.tsx` (nouveau), `JOURNAL.md`.
 - **Tester** : `pnpm test`.
+
+### Point 28 — Documentation des emails (Brevo) et du développement (29/12/2026)
+
+- **Problème** : la mise en place des emails de confirmation n'était décrite
+  nulle part. `deploy/.env.production.example` renvoyait à `DEPLOIEMENT.md`
+  pour SPF et DKIM, sans section correspondante. La clé Brevo manquait au
+  tableau des secrets, et rien ne disait où trouver le lien de confirmation en
+  développement.
+- **Fait** :
+  - `docs/DEPLOIEMENT.md`, nouvelle sous-section « Emails (Brevo) » à la fin de
+    la section 1 (aucune section renumérotée) : domaine expéditeur à
+    authentifier (code de vérification, DKIM, un seul SPF, DMARC conseillé),
+    clé d'API, valeurs de `.env.production` (`EMAIL_PROVIDER`,
+    `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `PUBLIC_URL` en https),
+    refus de démarrage de l'API si une valeur manque, vérification avec une
+    vraie adresse ;
+  - `DELETE_UNVERIFIED_ACCOUNTS` expliquée : désactivée par défaut, délais
+    (30 jours après la création, 27 jours après l'annonce), modérateurs
+    jamais supprimés, annonces retirées si on la désactive, sans effet tant
+    que les emails ne partent pas ;
+  - tableau des secrets : ligne `BREVO_API_KEY` (rotation sans coupure :
+    nouvelle clé, `up -d api`, puis suppression de l'ancienne) ;
+  - `README.md` : en développement, l'email complet (avec le lien) s'affiche
+    dans la console de l'API ; la CI affiche les versions de la base.
+- **Fichiers** : `docs/DEPLOIEMENT.md`, `README.md`, `JOURNAL.md`.
+- **Tester** : `pnpm format:check` ; en développement, créer un compte dans
+  l'app, puis ouvrir sur le PC le lien affiché dans la console de l'API.
