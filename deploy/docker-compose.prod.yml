@@ -16,7 +16,10 @@ x-logging: &logging
 
 services:
   db:
-    image: postgis/postgis:17-3.5
+    # PostgreSQL 17 + PostGIS 3.7 sous Debian 13, comme en développement et en CI.
+    # Changer d'image (donc de Debian et de glibc) quand la base a des données : voir
+    # docs/DEPLOIEMENT.md (« Image de la base »).
+    image: postgis/postgis:17-3.7
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}

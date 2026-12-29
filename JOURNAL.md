@@ -2311,3 +2311,227 @@ traité ensuite.
   dans les deux images), mêmes droits sur les fichiers.
 - **Fichiers** : `deploy/backup.Dockerfile`, `JOURNAL.md`.
 - **Tester** : la CI (jobs `deploy` et `e2e`).
+
+### Base PostgreSQL 17 + PostGIS 3.7 sous Debian 13 (29/12/2026)
+
+- **Pourquoi** : `postgis/postgis:17-3.5` repose sur Debian 11, qui n'a plus de
+  correctifs, et les étiquettes `*-3.5` ne sont plus mises à jour (README de
+  docker-postgis, décembre 2026). Changer d'image (donc de glibc) une fois la
+  base remplie peut corrompre les index de texte : on change maintenant, tant
+  qu'aucune base n'est à conserver.
+- **Fait** :
+  - `postgis/postgis:17-3.7` en développement (`docker-compose.yml`), en CI
+    (service du job `e2e`) et en production (`deploy/docker-compose.prod.yml`),
+    ainsi que dans la commande de test du guide. Vérifié dans l'image :
+    Debian 13.8 (trixie), PostgreSQL 17.12, PostGIS 3.7.0, glibc 2.41 ;
+  - image de sauvegarde sur le même Debian : `postgres:17-trixie` (`pg_dump`
+    17.12, age 1.2.1, utilisateur root) ;
+  - CI : nouvelle étape « Versions de la base (Debian, PostgreSQL, PostGIS) »
+    (après les migrations, quand la base est démarrée pour de bon), et versions
+    de l'image de sauvegarde affichées avant son test ;
+  - `postgis_tiger_geocoder`, `address_standardizer` et `fuzzystrmatch` : aucun
+    usage dans le code, les migrations (seulement `postgis`, `pg_trgm`,
+    `unaccent`) ni la documentation. L'image 3.7 ne les installe plus ; en
+    développement, `docker/postgres/init` remplace de toute façon le script de
+    l'image ;
+  - guide (`docs/DEPLOIEMENT.md` § 3, « Image de la base ») : récupérer les
+    correctifs (`pull db`, puis `up -d db`), et changer d'étiquette avec des
+    données = sauvegarde, nouvelle base, restauration ;
+  - `deploy/test-backup.sh` : comment le lancer sous Windows (Git Bash et
+    Docker Desktop).
+- **Vérifié en local** (Docker Desktop, base neuve) : migrations sans écart
+  (« empty migration »), seed deux fois, tests unitaires (shared 146, admin 16,
+  API 243, mobile 166), tests e2e (188), test des sauvegardes (les 6 étapes),
+  puis `migrate diff --exit-code` sur la base restaurée.
+- **Fichiers** : `docker-compose.yml`, `.github/workflows/ci.yml`,
+  `deploy/docker-compose.prod.yml`, `deploy/backup.Dockerfile`,
+  `deploy/test-backup.sh`, `docs/DEPLOIEMENT.md`, `JOURNAL.md`.
+- **Tester** :
+  - `pnpm db:up`, puis dans `apps/api` : `npx prisma migrate deploy` et
+    `pnpm db:seed` ;
+  - `pnpm test` et `pnpm test:e2e` ;
+  - `docker build -f deploy/backup.Dockerfile -t buslive-backup .`, puis
+    `deploy/test-backup.sh` (commande en tête du script).
+
+### Point 25 — Build de production refusé s'il est mal configuré (29/12/2026)
+
+- **Problème** : un build EAS `production` sans `GOOGLE_MAPS_API_KEY`, sans
+  `GOOGLE_SERVICES_JSON` ou sans `EXPO_PUBLIC_API_URL` donnait quand même une
+  app : carte vide, aucune notification, ou plantage au premier appel (une
+  adresse en http est aussi bloquée par Android dans une version publiée).
+- **Fait** :
+  - `assertReleaseConfig` (fonctions pures dans `app.config.ts`) : sur la
+    machine de build EAS (`EAS_BUILD`) et pour le profil `production`
+    (`EAS_BUILD_PROFILE`), le build s'arrête avec la liste de TOUS les
+    problèmes. Adresse exigée : `https://…/api/v1` ;
+  - rien ne change pour Expo Go, les builds `development` et `preview`, la CI
+    (`expo export`) ni la lecture de la configuration par `eas build` sur le PC
+    (les variables « secret » d'EAS n'y sont pas disponibles) ;
+  - les fonctions restent dans `app.config.ts` : Expo transpile ce fichier,
+    mais pas un fichier TypeScript qu'il importerait (essayé : « Cannot find
+    module ») ;
+  - README du mobile (« Publier sur Google Play ») complété.
+- **Fichiers** : `apps/mobile/app.config.ts`,
+  `apps/mobile/src/config/appConfig.test.ts` (nouveau), `apps/mobile/README.md`,
+  `JOURNAL.md`.
+- **Tester** :
+  - `pnpm --filter @buslive/mobile test -- src/config` ;
+  - dans `apps/mobile` :
+    `EAS_BUILD=true EAS_BUILD_PROFILE=production npx expo config --type public`
+    (sous cmd : `set EAS_BUILD=true` et `set EAS_BUILD_PROFILE=production`
+    avant) doit refuser et lister ce qui manque ; sans ces variables, la
+    configuration s'affiche normalement.
+
+### Point 19 — Confirmation avant les actions lourdes de l'admin (29/12/2026)
+
+- **Problème** : un clic (ou un choix dans un menu) suffisait pour changer un
+  rôle (sessions fermées), suspendre un compte, annuler un trajet de
+  covoiturage (définitif, passagers prévenus), ouvrir ou fermer un gouvernorat
+  (visible par tous) ou archiver une station de louage.
+- **Fait** :
+  - `src/lib/confirm.ts` : `confirmAction` (boîte native du navigateur) et les
+    textes, qui nomment le compte, le trajet ou le gouvernorat et disent la
+    conséquence (ex. « Ses 2 ligne(s) et 12 arrêt(s) deviennent visibles par
+    tous les utilisateurs ») ;
+  - branché dans Comptes (rôle, suspension), Covoiturage (annuler le trajet),
+    Réseau (gouvernorat, archivage d'une station). Annulé : rien n'est envoyé,
+    le menu et la case reprennent leur état ;
+  - restent en un clic : les décisions sur les signalements (nombreuses,
+    écrites au journal), « Classer » un trajet et « Réactiver » un compte.
+- **Fichiers** : `apps/admin/src/lib/confirm.ts` (nouveau),
+  `src/pages/UsersPage.tsx`, `RidesPage.tsx`, `NetworkPage.tsx`,
+  `src/pages/confirmations.test.tsx` (nouveau), `apps/admin/README.md`,
+  `JOURNAL.md`.
+- **Tester** : `pnpm --filter @buslive/admin test` (9 tests ; sans les
+  confirmations, 6 échouent) ; à la main, dans l'admin, « Suspendre » puis
+  « Annuler » dans la boîte : rien ne change.
+
+### Point 20 — Index pour les purges, la liste de l'admin et les votes (29/12/2026)
+
+- **Problème** : la purge quotidienne (`RetentionService`) filtre
+  `reports.created_at` et `stop_passage_observations.observed_at`, et la liste
+  des signalements de l'admin trie par `created_at` : aucun index ne commençait
+  par ces colonnes. `report_votes.user_id` (votes d'un compte, mis à NULL à sa
+  suppression) n'avait que l'index unique `(report_id, user_id)`.
+- **Fait** : migration `20261229140000_retention_indexes` (trois
+  `CREATE INDEX`, écrite à partir de `prisma migrate diff`) et `@@index` dans
+  `schema.prisma`. Plans mesurés avec `EXPLAIN` (parcours séquentiel interdit,
+  pour voir l'index utilisable) :
+  - purge des signalements : parcours de tout l'index `(user_id, created_at)`
+    → `reports_created_at_idx` ;
+  - liste de l'admin : lecture de toute la table puis tri → lecture de
+    `reports_created_at_idx` à l'envers, sans tri ;
+  - purge des passages observés : tout l'index `(direction_id, stop_id,
+observed_at)` → `stop_passage_observations_observed_at_idx` ;
+  - votes d'un compte : tout l'index unique → `report_votes_user_id_idx`.
+- **Vérifié** :
+  - base neuve (créée vide, puis supprimée) : les 15 migrations passent, aucun
+    écart avec `schema.prisma` ;
+  - base locale (avec le seed) : la migration passe, « empty migration »
+    ensuite, le seed repasse sans changement.
+- **Fichiers** : `apps/api/prisma/schema.prisma`,
+  `apps/api/prisma/migrations/20261229140000_retention_indexes/migration.sql`
+  (nouveau), `JOURNAL.md`.
+- **Tester** : dans `apps/api`, `npx prisma migrate deploy`, puis
+  `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`
+  (doit afficher « empty migration »).
+
+### Point 23 — Base et Adminer de développement joignables seulement depuis le PC (29/12/2026)
+
+- **Problème** : `docker-compose.yml` publiait PostgreSQL (5432) et Adminer
+  (8080) sur toutes les interfaces, avec le mot de passe du `.env`. Mesuré
+  avant le changement : la base répondait depuis l'adresse Wi-Fi du PC, donc à
+  tout appareil du même réseau. (La CSP, aussi relue pour ce point, n'avait pas
+  de vrai problème.)
+- **Fait** : ports publiés sur `127.0.0.1` seulement (`127.0.0.1:5432`,
+  `127.0.0.1:8080`), avec un commentaire ; README complété.
+- **Vérifié en local** :
+  - après recréation du conteneur (données gardées : 14 arrêts) :
+    `127.0.0.1:5432` et `localhost:5432` ouverts, adresse Wi-Fi et adresse WSL
+    refusées ;
+  - Prisma (`migrate diff`), puis les tests e2e, joignent toujours la base par
+    `localhost` ;
+  - le chemin du téléphone : `pnpm dev:api`, puis appel par l'adresse Wi-Fi du
+    PC (comme le téléphone) : `/api/v1/health/ready` répond 200 avec PostGIS
+    3.7.0, `/api/v1/stops/nearby` renvoie les arrêts. L'API écoute toujours sur
+    toutes les interfaces ; seul l'accès direct à la base est fermé.
+- **Fichiers** : `docker-compose.yml`, `README.md`, `JOURNAL.md`.
+- **Tester** : `pnpm db:up` (le conteneur est recréé), puis `docker port
+buslive-db-1` doit afficher `127.0.0.1:5432` ; sur le téléphone, l'app doit
+  afficher la carte et les prochains passages comme avant.
+
+### Point 27 — Tests des parcours du compte et des actions de l'admin (29/12/2026)
+
+- **Problème** : la suppression du compte (Profil → Confidentialité, exigée par
+  Google Play) et l'écran de connexion n'avaient aucun test d'écran ; dans
+  l'admin, les décisions de modération n'étaient pas testées (les actions avec
+  confirmation le sont depuis le point 19).
+- **Fait** (cas importants seulement) :
+  - mobile, `src/accountFlows.test.tsx` (12 tests) :
+    - suppression : aucun bouton sans compte ; bouton inactif sans mot de
+      passe ; « Annuler » dans la confirmation ne supprime rien ; confirmée,
+      suppression avec le mot de passe, message, retour au Profil ; échecs
+      (403 mot de passe, 409 compte de modération, réseau) avec leur message,
+      le compte reste ;
+    - connexion : email invalide signalé sans appel à l'API ; identifiants
+      valides → connexion puis retour ; refus 401, 429 et réseau avec leur
+      message ;
+  - admin, `src/pages/moderation.test.tsx` (13 tests) :
+    - signalements : file « à examiner » par défaut ; Confirmer, Démentir et
+      Masquer envoient la bonne décision ; aucun bouton pour un signalement
+      décidé et caché ; « compte supprimé » pour un auteur supprimé ;
+      changement de filtre ; message d'erreur de l'API affiché tel quel ;
+    - arrêts : appliquer ou classer un déplacement ; doublon possible sous
+      80 m ; approuver un arrêt proposé avec les noms corrigés ; refuser.
+- **Fichiers** : `apps/mobile/src/accountFlows.test.tsx` (nouveau),
+  `apps/admin/src/pages/moderation.test.tsx` (nouveau), `JOURNAL.md`.
+- **Tester** : `pnpm test`.
+
+### Point 28 — Documentation des emails (Brevo) et du développement (29/12/2026)
+
+- **Problème** : la mise en place des emails de confirmation n'était décrite
+  nulle part. `deploy/.env.production.example` renvoyait à `DEPLOIEMENT.md`
+  pour SPF et DKIM, sans section correspondante. La clé Brevo manquait au
+  tableau des secrets, et rien ne disait où trouver le lien de confirmation en
+  développement.
+- **Fait** :
+  - `docs/DEPLOIEMENT.md`, nouvelle sous-section « Emails (Brevo) » à la fin de
+    la section 1 (aucune section renumérotée) : domaine expéditeur à
+    authentifier (code de vérification, DKIM, un seul SPF, DMARC conseillé),
+    clé d'API, valeurs de `.env.production` (`EMAIL_PROVIDER`,
+    `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `PUBLIC_URL` en https),
+    refus de démarrage de l'API si une valeur manque, vérification avec une
+    vraie adresse ;
+  - `DELETE_UNVERIFIED_ACCOUNTS` expliquée : désactivée par défaut, délais
+    (30 jours après la création, 27 jours après l'annonce), modérateurs
+    jamais supprimés, annonces retirées si on la désactive, sans effet tant
+    que les emails ne partent pas ;
+  - tableau des secrets : ligne `BREVO_API_KEY` (rotation sans coupure :
+    nouvelle clé, `up -d api`, puis suppression de l'ancienne) ;
+  - `README.md` : en développement, l'email complet (avec le lien) s'affiche
+    dans la console de l'API ; la CI affiche les versions de la base.
+- **Fichiers** : `docs/DEPLOIEMENT.md`, `README.md`, `JOURNAL.md`.
+- **Tester** : `pnpm format:check` ; en développement, créer un compte dans
+  l'app, puis ouvrir sur le PC le lien affiché dans la console de l'API.
+
+### Point 26 — Une seule version de Node, lue dans .nvmrc (29/12/2026)
+
+- **Problème** : `.nvmrc` indiquait « 22 » (nvm aurait pris la dernière 22.x),
+  alors que la CI (`NODE_VERSION: '22.19.0'`) et les images Docker
+  (`node:22.19-…`) utilisent 22.19. Deux sources pour la même version.
+- **Fait** :
+  - `.nvmrc` : `22.19.0` (version exacte des postes, de la CI et des images) ;
+  - CI : les deux jobs qui installent Node (`quality`, `e2e`) lisent la
+    version avec `node-version-file: .nvmrc` ; la variable `NODE_VERSION`
+    est supprimée. `actions/checkout@v7`, `actions/setup-node@v7` et
+    `actions/cache@v6` sont gardés ;
+  - commentaires des deux Dockerfiles et du `ci.yml` : pour changer de
+    version, modifier `.nvmrc`, puis `deploy/api.Dockerfile` et
+    `deploy/caddy.Dockerfile` (une étiquette d'image Docker ne peut pas lire
+    `.nvmrc`) ;
+  - `README.md` (prérequis) : version de référence 22.19.0, minimum 22.18
+    (`engines`, inchangé).
+- **Fichiers** : `.nvmrc`, `.github/workflows/ci.yml`, `deploy/api.Dockerfile`,
+  `deploy/caddy.Dockerfile`, `README.md`, `JOURNAL.md`.
+- **Tester** : `nvm use` (ou `fnm use`) dans le dossier doit choisir 22.19.0 ;
+  sur GitHub, l'étape « Setup Node » de la CI doit afficher 22.19.0.

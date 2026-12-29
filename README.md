@@ -30,7 +30,8 @@ charge : [docs/SECURITE.md](docs/SECURITE.md) ; import des vraies lignes :
 
 ## Prérequis
 
-- **Node.js 22.18 ou plus** (voir `.nvmrc`)
+- **Node.js 22.18 ou plus** ; version de référence dans `.nvmrc` (22.19.0, la
+  même en CI et dans les images Docker)
 - **Corepack** (fourni avec Node) pour pnpm
 - **Docker Desktop** (PostgreSQL + PostGIS)
 - **Git**
@@ -84,6 +85,10 @@ charge : [docs/SECURITE.md](docs/SECURITE.md) ; import des vraies lignes :
    ⚠️ Les lignes et horaires de démonstration sont **inventés** (voir
    `apps/api/prisma/seed/data/mahdia-demo.ts`).
 
+   La base (port 5432) et Adminer (8080) n'écoutent que sur ce PC (`127.0.0.1`) :
+   un autre appareil du Wi-Fi ne peut pas s'y connecter. Le téléphone n'en a
+   pas besoin : il parle à l'API (port 3000), qui, elle, écoute sur le réseau.
+
 5. Lancer l'API :
 
    ```bash
@@ -97,6 +102,12 @@ charge : [docs/SECURITE.md](docs/SECURITE.md) ; import des vraies lignes :
      (`PUSH_PROVIDER=log`), elles s'affichent dans la console de l'API et dans
      l'onglet Alertes de l'app. Mise en place de Firebase :
      [apps/mobile/README.md](apps/mobile/README.md#notifications-push-firebase-cloud-messaging).
+   - Emails : en développement (`EMAIL_PROVIDER=log`), aucun email ne part.
+     L'email complet, avec le lien de confirmation de l'adresse, s'affiche dans
+     la console de l'API (`Email à … — …`). Le lien commence par `PUBLIC_URL`
+     (`http://localhost:3000`) : l'ouvrir sur le PC, puis toucher « J'ai
+     confirmé mon adresse » dans le Profil de l'app. Envoi réel par Brevo :
+     [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md#emails-brevo).
 
 6. Lancer l'app mobile sur un téléphone Android avec Expo Go (dans un second
    terminal). La configuration à faire une seule fois (adresse IP du PC,
@@ -145,7 +156,9 @@ Interface web de la base (optionnelle) :
 (`.github/workflows/ci.yml`) vérifie le format, ESLint, les types, les tests
 unitaires, la couverture, les builds, l'assemblage de l'app mobile, les
 migrations (aucun écart avec `schema.prisma`), le seed et les tests e2e sur une
-base PostGIS jetable. Elle construit aussi les images Docker de production,
+base PostGIS jetable (`postgis/postgis:17-3.7`, la même qu'en développement et
+en production ; ses versions de Debian, PostgreSQL et PostGIS sont affichées
+dans le journal). Elle construit aussi les images Docker de production,
 valide le Compose de production (avec `deploy/.env.production.example`) et le
 `Caddyfile`, et teste les sauvegardes de bout en bout avec une clé jetable
 (`deploy/test-backup.sh` : sauvegarde chiffrée, restauration dans une base vide,

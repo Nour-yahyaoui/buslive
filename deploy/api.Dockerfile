@@ -3,7 +3,7 @@
 # (fait automatiquement par docker compose, voir docker-compose.prod.yml)
 
 # --- Base commune ---------------------------------------------------------------
-# Même version de Node qu'en développement (engines : >= 22.18).
+# Même version de Node qu'en développement et en CI (.nvmrc ; engines : >= 22.18).
 FROM node:22.19-bookworm-slim AS base
 # OpenSSL : nécessaire au moteur de migrations de Prisma (absent de l'image « slim »).
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \

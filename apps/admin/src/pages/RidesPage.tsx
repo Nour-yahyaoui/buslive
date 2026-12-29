@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { adminApi } from '../api/admin';
 import { ErrorText } from '../components/Layout';
+import { confirmAction, confirmMessages } from '../lib/confirm';
 import { formatDateTime, STATUS_LABELS } from '../lib/format';
 
 const REASONS: Record<RideFlagReason, string> = {
@@ -72,9 +73,16 @@ export function RidesPage() {
                         <button
                           type="button"
                           className="danger"
-                          onClick={() =>
-                            resolve.mutate({ offerId: flag.offerId, action: 'CANCEL' })
-                          }
+                          onClick={() => {
+                            const message = confirmMessages.cancelRide(
+                              flag.from.nameFr,
+                              flag.to.nameFr,
+                              flag.departureAt,
+                            );
+                            if (confirmAction(message)) {
+                              resolve.mutate({ offerId: flag.offerId, action: 'CANCEL' });
+                            }
+                          }}
                         >
                           Annuler le trajet
                         </button>

@@ -256,11 +256,17 @@ src/
    de type fichier `GOOGLE_SERVICES_JSON`, environnement `production`).
 3. **Adresse de l'API** : `EXPO_PUBLIC_API_URL=https://<domaine>/api/v1` dans
    l'environnement `production` d'EAS.
-4. **Play Console** : créer l'application, remplir le formulaire « Sécurité des
-   données » et la déclaration de localisation en arrière-plan (brouillons dans
-   `docs/SECURITE.md`), indiquer l'URL de la politique
-   (`https://<domaine>/legal/privacy`) et celle de suppression du compte
-   (`https://<domaine>/legal/account-deletion`).
+
+Ces trois variables sont **obligatoires** pour le profil `production` : s'il en
+manque une (ou si l'adresse n'est pas en `https://…/api/v1`), le build EAS
+s'arrête au début, avec la liste de ce qui manque (`assertReleaseConfig` dans
+`app.config.ts`). Sans cela, l'app publiée aurait une carte vide, aucune
+notification, ou planterait au premier appel à l'API. Les builds `development`
+et `preview` ne sont pas concernés. 4. **Play Console** : créer l'application, remplir le formulaire « Sécurité des
+données » et la déclaration de localisation en arrière-plan (brouillons dans
+`docs/SECURITE.md`), indiquer l'URL de la politique
+(`https://<domaine>/legal/privacy`) et celle de suppression du compte
+(`https://<domaine>/legal/account-deletion`).
 
 ### À chaque version
 

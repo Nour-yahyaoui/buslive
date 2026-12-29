@@ -8,8 +8,9 @@ name: buslive
 
 services:
   db:
-    # PostgreSQL 17 + PostGIS 3.5 (requêtes géographiques : arrêts proches, distances…)
-    image: postgis/postgis:17-3.5
+    # PostgreSQL 17 + PostGIS 3.7 (requêtes géographiques : arrêts proches, distances…),
+    # sous Debian 13. Même image en CI et en production.
+    image: postgis/postgis:17-3.7
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Définis POSTGRES_USER dans .env}
@@ -17,8 +18,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Définis POSTGRES_DB dans .env}
       TZ: Africa/Tunis
       PGTZ: Africa/Tunis
+    # 127.0.0.1 : la base n'est joignable que depuis CE PC (API, Prisma, tests).
+    # Sans lui, tout appareil du même Wi-Fi pouvait s'y connecter. Le téléphone
+    # n'en a pas besoin : il parle à l'API (port 3000, pnpm dev:api), pas à la base.
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       # Les données survivent à « docker compose down » (mais pas à « down -v »).
       - db-data:/var/lib/postgresql/data
@@ -35,8 +39,9 @@ services:
     image: adminer:5
     profiles: ['tools']
     restart: unless-stopped
+    # Comme la base : seulement depuis ce PC (http://localhost:8080).
     ports:
-      - '${ADMINER_PORT:-8080}:8080'
+      - '127.0.0.1:${ADMINER_PORT:-8080}:8080'
     environment:
       ADMINER_DEFAULT_SERVER: db
     depends_on:

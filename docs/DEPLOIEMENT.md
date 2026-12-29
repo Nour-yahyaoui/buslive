@@ -53,6 +53,60 @@ sudo usermod -aG docker buslive   # se reconnecter ensuite
 **DNS** : créer un enregistrement `A` (et `AAAA` en IPv6) du domaine vers l'IP du
 VPS **avant** le premier démarrage : Caddy en a besoin pour obtenir le certificat.
 
+### Emails (Brevo)
+
+L'API envoie par [Brevo](https://www.brevo.com) l'email de confirmation de
+l'adresse (lien valable 7 jours), le rappel à 3 jours et, si la suppression des
+comptes non confirmés est activée, l'email qui l'annonce. Sans Brevo
+(`EMAIL_PROVIDER=log`), **aucun email ne part** : personne ne peut confirmer son
+adresse, aucun compte n'est relancé ni supprimé, et l'API l'écrit au démarrage.
+
+1. **Domaine expéditeur** : dans Brevo, « Expéditeurs, domaines et IP dédiées »
+   → « Domaines » → ajouter le domaine, puis créer chez l'hébergeur DNS les
+   enregistrements que Brevo affiche, **copiés tels quels** :
+   - le code de vérification du domaine (TXT) ;
+   - **DKIM** (signature des emails) ;
+   - **SPF** (TXT `v=spf1 …`) : un seul enregistrement SPF par domaine ; s'il en
+     existe déjà un, y ajouter l'`include:` de Brevo au lieu d'en créer un
+     second ;
+   - **DMARC** conseillé (TXT sur `_dmarc`, par exemple `v=DMARC1; p=none`).
+
+   Attendre que Brevo indique le domaine comme authentifié : sinon les emails
+   arrivent en spam, ou pas du tout.
+
+2. **Clé d'API** : Brevo → « SMTP et API » → « Clés API » → nouvelle clé (nom :
+   `buslive-production`). Elle n'est affichée qu'une fois : la coller directement
+   dans `.env.production`. C'est un secret (section 6).
+3. **`.env.production`** (section 2) :
+
+   ```
+   EMAIL_PROVIDER=brevo
+   BREVO_API_KEY=<clé copiée dans Brevo>
+   EMAIL_FROM=no-reply@<domaine>      # adresse du domaine authentifié
+   EMAIL_FROM_NAME=BusLive
+   PUBLIC_URL=https://<domaine>       # adresse des liens des emails : https obligatoire
+   DELETE_UNVERIFIED_ACCOUNTS=false
+   ```
+
+   L'API refuse de démarrer si `BREVO_API_KEY` ou `EMAIL_FROM` manque avec
+   Brevo, ou si `PUBLIC_URL` n'est pas en `https://` en production.
+
+4. **Vérifier** après le premier déploiement : créer un compte dans l'app avec
+   une vraie adresse, recevoir l'email (regarder aussi les spams), ouvrir le
+   lien, puis « J'ai confirmé mon adresse » dans le Profil.
+
+**`DELETE_UNVERIFIED_ACCOUNTS`** (désactivée par défaut) : à `false`, un compte
+jamais confirmé reçoit seulement le rappel à 3 jours et n'est jamais supprimé.
+À `true`, il est supprimé au plus tôt 30 jours après sa création, et toujours
+au moins 27 jours après un email qui annonce la date (les comptes déjà relancés
+reçoivent d'abord cet email) ; ses signalements sont gardés sans auteur. La
+politique de confidentialité (`/legal/privacy`) et le Profil dans l'app
+l'annoncent alors. Les modérateurs et administrateurs ne sont jamais supprimés
+ainsi. Repasser à `false` retire les annonces : si elle est réactivée plus tard,
+chacun est prévenu à nouveau. Pour changer : modifier `.env.production`, puis
+`docker compose -f docker-compose.prod.yml --env-file .env.production up -d api`.
+Avec `EMAIL_PROVIDER=log`, rien n'est jamais supprimé, même à `true`.
+
 ## 2. Premier déploiement
 
 **Avant** : créer la paire de clés des sauvegardes sur ton PC (section 5.1) et
@@ -143,6 +197,30 @@ cd deploy && docker compose -f docker-compose.prod.yml --env-file .env.productio
 ⚠ Prisma ne défait **pas** une migration déjà appliquée. Si la version fautive
 contenait une migration incompatible avec l'ancien code : restaurer la
 sauvegarde faite avant la mise à jour (section 5.4).
+
+### Image de la base
+
+La base utilise `postgis/postgis:17-3.7` (PostgreSQL 17, PostGIS 3.7, Debian 13),
+la même image qu'en développement et dans la CI. `up -d --build` ne télécharge
+pas de nouvelle version de cette image : pour recevoir ses correctifs
+(PostgreSQL 17.x, PostGIS 3.7.x), une fois par mois :
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production pull db
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d db
+```
+
+(La base redémarre : l'API est indisponible quelques secondes.)
+
+⚠ **Changer d'étiquette** (une future `17-3.8`, ou `18-…`) peut changer de
+Debian, donc la version de glibc qui trie les textes : les index de texte d'une
+base existante peuvent alors être corrompus. Dans ce cas, ne pas réutiliser le
+volume de la base : sauvegarde (5.3), nouvelle base vide (nouveau volume) avec la
+nouvelle image, puis restauration (5.4), en essayant d'abord sur une machine de
+test (5.5). `pg_dump` et `pg_restore` reconstruisent les index : ils ne sont pas
+concernés. Toujours la même étiquette dans `docker-compose.yml`,
+`.github/workflows/ci.yml` et `deploy/docker-compose.prod.yml`, et la même
+Debian pour `deploy/backup.Dockerfile`.
 
 ## 4. Journaux
 
@@ -277,7 +355,7 @@ Une sauvegarde jamais ouverte n'est pas une sauvegarde.
   machine de test avec Docker (jamais sur le serveur de production) :
 
   ```bash
-  docker run -d --name buslive-essai -e POSTGRES_PASSWORD=essai postgis/postgis:17-3.5
+  docker run -d --name buslive-essai -e POSTGRES_PASSWORD=essai postgis/postgis:17-3.7
   sleep 20                                     # le temps que la base s'initialise
   docker exec buslive-essai createdb -U postgres essai
   age --decrypt --identity buslive-sauvegardes.key buslive-20261019-030000.dump.age \
@@ -313,6 +391,7 @@ Si une copie de la clé privée est perdue, ou peut avoir été vue par quelqu'u
 |                                  |                                               | les sessions continuent grâce aux refresh tokens                                           |
 | `POSTGRES_PASSWORD`              | `.env.production` (×2)                        | `ALTER USER` dans la base, puis modifier les deux lignes et redémarrer                     |
 | Clé Firebase                     | `secrets/`                                    | Nouvelle clé dans la console Firebase, supprimer l'ancienne                                |
+| `BREVO_API_KEY` (emails)         | `.env.production`                             | Nouvelle clé dans Brevo, la remplacer, `up -d api`, puis supprimer l'ancienne dans Brevo   |
 | Clé Google Maps (Android)        | EAS (variables de build)                      | Restreinte au nom du paquet et à l'empreinte SHA-1 de l'app                                |
 | Clé privée des sauvegardes (age) | Deux copies **hors** du serveur (section 5.2) | Nouvelle paire (section 5.6) ; garder l'ancienne clé tant que des sauvegardes en dépendent |
 
