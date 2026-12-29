@@ -2435,3 +2435,27 @@ observed_at)` → `stop_passage_observations_observed_at_idx` ;
 - **Tester** : dans `apps/api`, `npx prisma migrate deploy`, puis
   `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`
   (doit afficher « empty migration »).
+
+### Point 23 — Base et Adminer de développement joignables seulement depuis le PC (29/12/2026)
+
+- **Problème** : `docker-compose.yml` publiait PostgreSQL (5432) et Adminer
+  (8080) sur toutes les interfaces, avec le mot de passe du `.env`. Mesuré
+  avant le changement : la base répondait depuis l'adresse Wi-Fi du PC, donc à
+  tout appareil du même réseau. (La CSP, aussi relue pour ce point, n'avait pas
+  de vrai problème.)
+- **Fait** : ports publiés sur `127.0.0.1` seulement (`127.0.0.1:5432`,
+  `127.0.0.1:8080`), avec un commentaire ; README complété.
+- **Vérifié en local** :
+  - après recréation du conteneur (données gardées : 14 arrêts) :
+    `127.0.0.1:5432` et `localhost:5432` ouverts, adresse Wi-Fi et adresse WSL
+    refusées ;
+  - Prisma (`migrate diff`), puis les tests e2e, joignent toujours la base par
+    `localhost` ;
+  - le chemin du téléphone : `pnpm dev:api`, puis appel par l'adresse Wi-Fi du
+    PC (comme le téléphone) : `/api/v1/health/ready` répond 200 avec PostGIS
+    3.7.0, `/api/v1/stops/nearby` renvoie les arrêts. L'API écoute toujours sur
+    toutes les interfaces ; seul l'accès direct à la base est fermé.
+- **Fichiers** : `docker-compose.yml`, `README.md`, `JOURNAL.md`.
+- **Tester** : `pnpm db:up` (le conteneur est recréé), puis `docker port
+buslive-db-1` doit afficher `127.0.0.1:5432` ; sur le téléphone, l'app doit
+  afficher la carte et les prochains passages comme avant.

@@ -84,6 +84,10 @@ charge : [docs/SECURITE.md](docs/SECURITE.md) ; import des vraies lignes :
    ⚠️ Les lignes et horaires de démonstration sont **inventés** (voir
    `apps/api/prisma/seed/data/mahdia-demo.ts`).
 
+   La base (port 5432) et Adminer (8080) n'écoutent que sur ce PC (`127.0.0.1`) :
+   un autre appareil du Wi-Fi ne peut pas s'y connecter. Le téléphone n'en a
+   pas besoin : il parle à l'API (port 3000), qui, elle, écoute sur le réseau.
+
 5. Lancer l'API :
 
    ```bash
