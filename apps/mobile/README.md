@@ -221,8 +221,11 @@ src/
   dans l'une des deux langues. Les clés sont typées (`t('tabs.map')`).
 - **Arabe et RTL** : l'interface s'inverse automatiquement (`I18nManager`).
   Changer de sens d'écriture demande un redémarrage de l'app, géré dans
-  `src/i18n/direction.ts`. Les `<TextInput>` ne s'alignent pas seuls : utiliser
-  `TextField`.
+  `src/i18n/direction.ts`. Le sens suit toujours la langue de l'app, jamais
+  celle du téléphone : `allowRTL` et `forceRTL` sont fixés tous les deux à
+  chaque démarrage (Android passe en RTL si `allowRTL` est vrai et que le
+  téléphone est en arabe ; dans Expo Go, ces réglages sont partagés par tous les
+  projets). Les `<TextInput>` ne s'alignent pas seuls : utiliser `TextField`.
 - **Connexion** : le refresh token est dans `expo-secure-store` (coffre-fort du
   téléphone), l'access token seulement en mémoire. `apiRequest(path, { auth: true })`
   renouvelle l'accès automatiquement, avec **une seule requête `/auth/refresh` à

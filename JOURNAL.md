@@ -2535,3 +2535,39 @@ buslive-db-1` doit afficher `127.0.0.1:5432` ; sur le téléphone, l'app doit
   `deploy/caddy.Dockerfile`, `README.md`, `JOURNAL.md`.
 - **Tester** : `nvm use` (ou `fnm use`) dans le dossier doit choisir 22.19.0 ;
   sur GitHub, l'étape « Setup Node » de la CI doit afficher 22.19.0.
+
+## Essai sur téléphone (Expo Go) — corrections (29/12/2026)
+
+Problèmes trouvés par Ines en ouvrant l'app sur son téléphone Android avec
+Expo Go. Branche `fix/essai-telephone`, un commit par point.
+
+### Sens d'écriture : le français s'affichait de droite à gauche
+
+- **Cause** : au démarrage, Android calcule
+  `isRTL = forceRTL || (allowRTL && langue du téléphone en RTL)` (`I18nUtil`
+  de React Native, même règle sur iOS). `requestDirection` appelait toujours
+  `allowRTL(true)` puis `forceRTL(false)` pour le français : sur un téléphone
+  en arabe, l'interface restait donc de droite à gauche, même après le
+  redémarrage. Le garde-fou anti-boucle enregistrait alors « ltr » et ne
+  s'effaçait jamais (il ne l'est que quand le sens est bon) : à chaque
+  démarrage suivant, l'app abandonnait sans réessayer. Dans Expo Go, ces deux
+  réglages sont ceux d'Expo Go, partagés par tous les projets et gardés d'une
+  session à l'autre.
+- **Fait** :
+  - `requestDirection` fixe `allowRTL` ET `forceRTL` d'après la langue de
+    l'app (les deux à `false` en français, à `true` en arabe) : le sens ne
+    dépend plus ni du téléphone ni d'un réglage laissé dans Expo Go ;
+  - garde-fou daté (`{ direction, at }`), valable 60 s : il évite toujours
+    une boucle de redémarrages, mais un garde-fou d'un démarrage précédent (ou
+    de l'ancien format) n'empêche plus la correction.
+- **Tests** : nouveau `src/i18n/direction.test.ts` (9 tests), qui reproduit la
+  règle d'Android (réglages gardés, langue du téléphone, sens lu au
+  démarrage). 4 échouaient avant la correction : français sur un téléphone en
+  arabe, retour de l'arabe au français, ancien garde-fou, changement de
+  langue dans le Profil.
+- **Fichiers** : `apps/mobile/src/i18n/direction.ts`,
+  `apps/mobile/src/i18n/direction.test.ts` (nouveau), `apps/mobile/README.md`,
+  `JOURNAL.md`.
+- **Tester** : ouvrir l'app dans Expo Go, langue française : titres à gauche,
+  onglets dans l'ordre Carte → Profil de gauche à droite. Passer en arabe dans
+  le Profil (redémarrage), puis revenir au français.
