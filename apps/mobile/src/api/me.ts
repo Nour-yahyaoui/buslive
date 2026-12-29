@@ -25,6 +25,16 @@ export function updateProfile(input: UpdateProfileInput): Promise<UserProfile> {
   return apiRequest('/me', { method: 'PATCH', body: input, auth: true, schema: UserProfileSchema });
 }
 
+/** Profil à jour (ex. après avoir ouvert le lien de confirmation de l'adresse). */
+export function fetchProfile(): Promise<UserProfile> {
+  return apiRequest('/auth/me', { auth: true, schema: UserProfileSchema });
+}
+
+/** Renvoie le lien de confirmation de l'adresse email (204 ; 409 si déjà confirmée). */
+export function resendVerificationEmail() {
+  return apiRequest('/auth/verify-email/resend', { method: 'POST', auth: true });
+}
+
 /** Suppression définitive du compte (le mot de passe est redemandé). */
 export function deleteAccount(password: string) {
   return apiRequest('/me', { method: 'DELETE', body: { password }, auth: true });

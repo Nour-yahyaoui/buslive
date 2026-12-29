@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { PASSWORD_MAX_LENGTH } from './auth';
+import { EMAIL_VERIFICATION_RULES, PASSWORD_MAX_LENGTH } from './auth';
 import { NOTIFICATION_RULES } from './notifications';
 
 /**
@@ -25,6 +25,11 @@ export const RETENTION_RULES = {
   tripShareDays: 7,
   /** Historique des notifications. */
   notificationDays: NOTIFICATION_RULES.historyDays,
+  /**
+   * Compte dont l'adresse email n'a jamais été confirmée (rappel après 3 jours).
+   * Appliqué seulement si DELETE_UNVERIFIED_ACCOUNTS=true sur le serveur.
+   */
+  unverifiedAccountDays: EMAIL_VERIFICATION_RULES.deleteAfterDays,
   /** Téléphone qui ne s'est plus manifesté. */
   pushDeviceDays: NOTIFICATION_RULES.deviceInactiveDays,
 } as const;

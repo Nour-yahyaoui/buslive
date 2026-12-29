@@ -1,6 +1,8 @@
 import type { Locale, UpdateProfileInput, UserProfile } from '@buslive/shared';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
+import type { Env } from '../config/env.schema';
 import { Prisma, type User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -13,7 +15,15 @@ export interface CreateUserData {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  /** DELETE_UNVERIFIED_ACCOUNTS : l'app annonce la suppression seulement si elle aura lieu. */
+  private readonly deletionEnabled: boolean;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    config: ConfigService<Env, true>,
+  ) {
+    this.deletionEnabled = config.get('DELETE_UNVERIFIED_ACCOUNTS', { infer: true });
+  }
 
   /** L'email doit déjà être normalisé (EmailSchema le fait). */
   findByEmail(email: string): Promise<User | null> {
@@ -58,6 +68,10 @@ export class UsersService {
       locale: user.locale,
       phone: user.phone,
       notifyReportOutcome: user.notifyReportOutcome,
+      emailVerified: user.emailVerifiedAt !== null,
+      // Comme UnverifiedAccountsService : jamais un modérateur ni un administrateur.
+      deletedIfUnverified:
+        this.deletionEnabled && user.emailVerifiedAt === null && user.role === 'USER',
       createdAt: user.createdAt.toISOString(),
     };
   }

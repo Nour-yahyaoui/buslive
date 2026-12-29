@@ -131,6 +131,19 @@
       "displayNameInvalid": "Le nom contient des caractères invalides."
     }
   },
+  "verification": {
+    "title": "Confirme ton adresse email",
+    "message": "Nous avons envoyé un lien à {{email}}. Tant que ton adresse n’est pas confirmée, tes signalements comptent moins.",
+    "deletion": "Sans confirmation, le compte est supprimé {{days}} jours après sa création.",
+    "resend": "Renvoyer l’email",
+    "sent": "Email envoyé. Pense à regarder dans les courriers indésirables.",
+    "tooMany": "Tu as déjà demandé plusieurs emails. Réessaie dans une heure.",
+    "error": "Impossible d’envoyer l’email. Réessaie plus tard.",
+    "check": "J’ai confirmé mon adresse",
+    "notYet": "Ton adresse n’est pas encore confirmée. Ouvre le lien reçu par email.",
+    "sentTitle": "Vérifie tes emails",
+    "sentMessage": "Nous avons envoyé un lien de confirmation à {{email}}."
+  },
   "stop": {
     "nextDepartures": "Prochains passages",
     "noDepartures": "Aucun passage prévu dans les prochaines 24 h.",
@@ -340,7 +353,8 @@
     "ridesNone": "Aucun trajet proposé pour le moment.",
     "ridesError": "Impossible de charger les trajets.",
     "offerRide": "Proposer un trajet",
-    "myRides": "Mes covoiturages"
+    "myRides": "Mes covoiturages",
+    "myRidesError": "Impossible de charger tes covoiturages."
   },
   "rides": {
     "title": "Covoiturage",

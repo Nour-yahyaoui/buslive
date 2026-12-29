@@ -54,6 +54,30 @@ export class AccountService {
       );
     }
 
+    await this.release(userId, now);
+    await this.prisma.user.delete({ where: { id: userId } });
+    // Seul l'identifiant technique est journalisé (jamais l'email).
+    this.logger.log(`Compte ${userId} supprimé.`);
+  }
+
+  /**
+   * Suppression automatique d'un compte jamais confirmé (30 jours, voir
+   * UnverifiedAccountsService). Revérifie, juste avant, que le compte est
+   * toujours un compte simple non confirmé, et supprime sous cette même
+   * condition : un compte confirmé à la dernière seconde est gardé.
+   * Renvoie true si le compte a été supprimé.
+   */
+  async eraseUnverified(userId: string, now = new Date()): Promise<boolean> {
+    const where = { id: userId, emailVerifiedAt: null, role: 'USER' as const };
+    if (!(await this.prisma.user.findFirst({ where, select: { id: true } }))) return false;
+    await this.release(userId, now);
+    const { count } = await this.prisma.user.deleteMany({ where });
+    if (count === 1) this.logger.log(`Compte non confirmé ${userId} supprimé.`);
+    return count === 1;
+  }
+
+  /** Avant une suppression : partages en direct arrêtés, covoiturages à venir annulés. */
+  private async release(userId: string, now: Date): Promise<void> {
     const sessions = await this.prisma.liveSession.findMany({
       where: { userId, status: 'ACTIVE' },
       select: { id: true },
@@ -65,9 +89,5 @@ export class AccountService {
       select: { id: true },
     });
     for (const offer of offers) await this.rides.forceCancel(offer.id, now);
-
-    await this.prisma.user.delete({ where: { id: userId } });
-    // Seul l'identifiant technique est journalisé (jamais l'email).
-    this.logger.log(`Compte ${userId} supprimé.`);
   }
 }

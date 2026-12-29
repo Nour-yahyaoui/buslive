@@ -121,6 +121,7 @@ function toAdminUser(user: User & { _count: { reports: number; rideOffers: numbe
     trustScore: user.trustScore,
     hasPhone: user.phone !== null,
     suspendedAt: user.suspendedAt?.toISOString() ?? null,
+    emailVerified: user.emailVerifiedAt !== null,
     createdAt: user.createdAt.toISOString(),
     reports: user._count.reports,
     rideOffers: user._count.rideOffers,

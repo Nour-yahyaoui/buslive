@@ -45,6 +45,7 @@ function productionSettings(config: ConfigService<Env, true>): ProductionSetting
   return {
     NODE_ENV: config.get('NODE_ENV', { infer: true }),
     PUSH_PROVIDER: config.get('PUSH_PROVIDER', { infer: true }),
+    EMAIL_PROVIDER: config.get('EMAIL_PROVIDER', { infer: true }),
     TRUST_PROXY: config.get('TRUST_PROXY', { infer: true }),
     LOG_FORMAT: config.get('LOG_FORMAT', { infer: true }),
     CONTACT_EMAIL: config.get('CONTACT_EMAIL', { infer: true }),

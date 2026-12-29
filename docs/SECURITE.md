@@ -18,14 +18,15 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
 
 ## 2. Authentification et sessions
 
-| Élément       | Mesure                                                                                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Mots de passe | argon2id (19 Mio, 2 itérations : minimum OWASP), temps constant si email inconnu                                                                                                                                         |
-| Access token  | JWT HS256, 15 min, secret ≥ 32 caractères (refusé en production s'il vaut l'exemple ou s'il est trop prévisible : < 128 bits)                                                                                            |
-| Refresh token | Opaque, 30 j, seule l'empreinte SHA-256 est stockée, rotation à chaque usage                                                                                                                                             |
-| Vol de jeton  | Réutilisation d'un ancien refresh token ⇒ toute la session est révoquée, sauf dans les 30 s qui suivent sa rotation (réponse perdue) si la session est encore ouverte : le successeur est alors remplacé, une seule fois |
-| Admin web     | Cookie `httpOnly`, `Secure` en production, `SameSite=Strict`, chemin limité, origine vérifiée                                                                                                                            |
-| Mobile        | Refresh token dans le trousseau (`expo-secure-store`), access token en mémoire                                                                                                                                           |
+| Élément       | Mesure                                                                                                                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mots de passe | argon2id (19 Mio, 2 itérations : minimum OWASP), temps constant si email inconnu                                                                                                                                          |
+| Access token  | JWT HS256, 15 min, secret ≥ 32 caractères (refusé en production s'il vaut l'exemple ou s'il est trop prévisible : < 128 bits)                                                                                             |
+| Refresh token | Opaque, 30 j, seule l'empreinte SHA-256 est stockée, rotation à chaque usage                                                                                                                                              |
+| Vol de jeton  | Réutilisation d'un ancien refresh token ⇒ toute la session est révoquée, sauf dans les 30 s qui suivent sa rotation (réponse perdue) si la session est encore ouverte : le successeur est alors remplacé, une seule fois  |
+| Adresse email | Lien de confirmation à usage unique (jeton 256 bits, empreinte SHA-256 en base, 7 j ; un nouveau lien remplace l'ancien). Non confirmée : signalements et votes pèsent moitié moins, rappel à 3 j, suppression si activée |
+| Admin web     | Cookie `httpOnly`, `Secure` en production, `SameSite=Strict`, chemin limité, origine vérifiée                                                                                                                             |
+| Mobile        | Refresh token dans le trousseau (`expo-secure-store`), access token en mémoire                                                                                                                                            |
 
 ## 3. Protection de l'API
 
@@ -65,6 +66,8 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
   | `POST /me/push-devices`, `POST /me/push-devices/unregister`       | 5 (chacune)          | utilisateur   |
   | `POST /me/notifications/read`                                     | 30                   | utilisateur   |
   | `POST /me/notifications/test`                                     | 3                    | utilisateur   |
+  | `POST /auth/verify-email/resend` (email de confirmation)          | 3 **par heure**      | utilisateur   |
+  | `GET /auth/verify-email` (lien ouvert depuis l'email, public)     | 20                   | IP            |
   | `POST /stops/proposals`                                           | 5                    | utilisateur   |
   | `POST /rides`                                                     | 5                    | utilisateur   |
   | `POST /rides/:id/requests`                                        | 10                   | utilisateur   |
@@ -86,7 +89,18 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
   stockée. Pendant un partage « Je suis dans le bus », seule la **dernière**
   position de la session est gardée, sans historique du trajet.
 - **Journaux** : ni IP, ni corps de requête, ni position ; les jetons des liens de
-  suivi sont masqués (`/t/***`) ; testé par `logging.test.ts`.
+  suivi sont masqués (`/t/***`) ; testé par `logging.test.ts`. Le jeton de
+  confirmation d'adresse est dans les paramètres (`?token=`), jamais
+  journalisés. Avec `EMAIL_PROVIDER=log`, l'email complet n'est écrit dans la
+  console qu'en développement.
+- **Emails** (Brevo, `EMAIL_PROVIDER=brevo`) : seulement l'email de confirmation
+  et son rappel, dans la langue du compte. Sans envoi réel (`log`), aucun
+  compte n'est relancé ni supprimé (personne ne pourrait confirmer).
+- **Suppression des comptes non confirmés** : réglage à part,
+  `DELETE_UNVERIFIED_ACCOUNTS` (désactivé par défaut, même avec Brevo). Sans lui,
+  le compte reçoit seulement le rappel à 3 jours et reste ouvert. Activé, le compte
+  est supprimé 30 jours après sa création, et au moins 27 jours après le rappel ;
+  l'email, la politique de confidentialité et l'app ne l'annoncent que dans ce cas.
 - **Durées de conservation** (`RETENTION_RULES`, `@buslive/shared/privacy.ts`),
   appliquées chaque jour par `RetentionService` (notifications et appareils :
   `NotificationsService`) :
@@ -102,6 +116,8 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
   | Liens « Partager mon trajet »      | 7 jours (+ 3 h de trajet) |
   | Notifications                      | 30 jours                  |
   | Appareils push inactifs            | 60 jours                  |
+  | Compte à l'adresse non confirmée   | 30 jours, si activée      |
+  | Lien de confirmation d'adresse     | jusqu'à son expiration    |
 
 - **Suppression du compte** (dans l'app : Profil → Supprimer mon compte ; page
   web publique `/legal/account-deletion` exigée par Google Play) : arrêt des
@@ -197,7 +213,7 @@ une instance de l'API, réseau de démonstration) :
 
 - Données chiffrées en transit : **oui** (HTTPS uniquement).
 - Suppression possible : **oui**, dans l'app et sur `https://<domaine>/legal/account-deletion`.
-- Les fournisseurs de service (Google Maps, Firebase) agissent pour le compte de
+- Les fournisseurs de service (Google Maps, Firebase, Brevo pour les emails) agissent pour le compte de
   l'app : ce n'est pas un « partage » au sens de Google Play, mais ils sont
   cités dans la politique de confidentialité.
 
@@ -225,4 +241,7 @@ personnelles (INPDP) avant tout traitement de données personnelles. La
 géolocalisation peut demander une autorisation. Démarche à faire par la
 personne responsable du traitement avant le lancement, de préférence avec
 l'avis d'un juriste. Préparer : finalités, données (section 8), durées
-(section 4), hébergeur et pays du serveur, mesures de sécurité (ce document).
+(section 4), hébergeur et pays du serveur, mesures de sécurité (ce document),
+et les sous-traitants hors de Tunisie (Google pour la carte et les
+notifications, Brevo, société française, pour les emails : vérifier le pays d'hébergement
+dans son accord de traitement des données).

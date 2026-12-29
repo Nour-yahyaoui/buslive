@@ -155,7 +155,17 @@ export default function AlternativesScreen() {
               })
             }
           />
-          {myCount > 0 ? (
+          {mine.error && !mine.data ? (
+            <Card style={styles.section}>
+              <AppText variant="heading">{t('alternatives.myRides')}</AppText>
+              <AppText color="notCame">{t('alternatives.myRidesError')}</AppText>
+              <Button
+                label={t('common.retry')}
+                variant="secondary"
+                onPress={() => void mine.refetch()}
+              />
+            </Card>
+          ) : myCount > 0 ? (
             <Card style={styles.section}>
               <AppText variant="heading">{t('alternatives.myRides')}</AppText>
               {[...(mine.data?.offers ?? []), ...(mine.data?.requested ?? [])].map((ride) => (

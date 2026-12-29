@@ -38,14 +38,17 @@ export class TrustService implements OnModuleInit {
     });
   }
 
-  /** Score et poids actuels d'un utilisateur. */
+  /**
+   * Score et poids actuels d'un utilisateur (signalement ou vote). Adresse email
+   * non confirmée : poids divisé par deux (voir voteWeight).
+   */
   async weightOf(userId: string, client: Tx | PrismaService = this.prisma) {
     const user = await client.user.findUnique({
       where: { id: userId },
-      select: { trustScore: true },
+      select: { trustScore: true, emailVerifiedAt: true },
     });
     const score = user?.trustScore ?? 0;
-    return { score, weight: voteWeight(score) };
+    return { score, weight: voteWeight(score, user ? user.emailVerifiedAt !== null : true) };
   }
 
   /**
@@ -92,6 +95,7 @@ export class TrustService implements OnModuleInit {
       where: { id: userId },
       select: {
         trustScore: true,
+        emailVerifiedAt: true,
         trustEvents: { orderBy: { createdAt: 'desc' }, take: 20 },
       },
     });
@@ -99,7 +103,7 @@ export class TrustService implements OnModuleInit {
     return {
       score: user.trustScore,
       level: trustLevel(user.trustScore),
-      weight: voteWeight(user.trustScore),
+      weight: voteWeight(user.trustScore, user.emailVerifiedAt !== null),
       events: user.trustEvents.map((event) => ({
         delta: event.delta,
         reason: event.reason,

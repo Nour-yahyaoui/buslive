@@ -92,6 +92,8 @@ export function UsersPage() {
                 <td className="muted">
                   {user.reports} signalement(s) · {user.rideOffers} trajet(s)
                   {user.hasPhone ? ' · téléphone renseigné' : ''}
+                  {/* Compte jetable fréquent : ses signalements pèsent moitié moins. */}
+                  {user.emailVerified ? '' : ' · email non confirmé'}
                 </td>
                 <td>{formatDateTime(user.createdAt)}</td>
                 <td>

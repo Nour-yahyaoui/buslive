@@ -38,6 +38,8 @@ export const TRUST_RULES = {
   liveEvidenceWeight: 3,
   /** Sous ce score, les signalements restent cachés tant qu'ils ne sont pas confirmés. */
   hiddenBelowScore: -50,
+  /** Adresse email non confirmée : le poids est multiplié par ce facteur. */
+  unverifiedWeightFactor: 0.5,
   /** Signalements au plus par heure et par utilisateur. */
   maxReportsPerHour: 10,
 } as const;
@@ -62,10 +64,15 @@ export function clampScore(score: number): number {
   return Math.min(TRUST_RULES.maxScore, Math.max(TRUST_RULES.minScore, Math.round(score)));
 }
 
-/** Poids de l'avis d'un utilisateur : nouveau = 1, score 100 = 3 (maximum), score négatif → 0,25. */
-export function voteWeight(score: number): number {
+/**
+ * Poids de l'avis d'un utilisateur : nouveau = 1, score 100 = 3 (maximum),
+ * score négatif → 0,25. Adresse email non confirmée : moitié moins (un compte
+ * jetable compte peu pour confirmer ou démentir un signalement).
+ */
+export function voteWeight(score: number, emailVerified = true): number {
   const weight = 1 + score / TRUST_RULES.weightDivisor;
-  return Math.min(TRUST_RULES.maxWeight, Math.max(TRUST_RULES.minWeight, weight));
+  const bounded = Math.min(TRUST_RULES.maxWeight, Math.max(TRUST_RULES.minWeight, weight));
+  return emailVerified ? bounded : bounded * TRUST_RULES.unverifiedWeightFactor;
 }
 
 /** Niveau affiché : Nouveau (< 20), Fiable (20 à 99), Expert (≥ 100). */

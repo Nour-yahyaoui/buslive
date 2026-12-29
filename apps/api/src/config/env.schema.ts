@@ -80,6 +80,29 @@ export const envSchema = z
     // Nom standard des bibliothèques Google : les hébergeurs savent le fournir.
     GOOGLE_APPLICATION_CREDENTIALS: z.string().trim().min(1).optional(),
 
+    // --- Emails (confirmation de l'adresse) ---
+    // brevo : envoi réel par l'API de Brevo ;
+    // log : l'email est écrit dans la console (développement, sans compte Brevo) ;
+    // memory : gardé en mémoire (tests automatiques).
+    EMAIL_PROVIDER: z.enum(['brevo', 'log', 'memory']).default('log'),
+    // Clé d'API Brevo (secret : Brevo → SMTP et API → Clés API).
+    BREVO_API_KEY: z.string().trim().min(1).optional(),
+    // Expéditeur des emails (adresse d'un domaine validé dans Brevo).
+    EMAIL_FROM: z.email().optional(),
+    EMAIL_FROM_NAME: z.string().trim().min(1).default('BusLive'),
+    // Adresse publique du serveur, pour les liens envoyés par email (sans « / » final).
+    PUBLIC_URL: z
+      .url()
+      .default('http://localhost:3000')
+      .transform((url) => url.replace(/\/+$/, '')),
+    // Suppression automatique des comptes jamais confirmés (30 jours après leur
+    // création, et au moins 27 jours après le rappel). Désactivée par défaut, même
+    // avec Brevo : sans elle, le compte reçoit seulement le rappel à 3 jours.
+    DELETE_UNVERIFIED_ACCOUNTS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+
     // --- Production (phase 11) ---
     // text : lisible en développement ; json : une ligne JSON par événement (production).
     LOG_FORMAT: z.enum(['text', 'json']).default('text'),
@@ -107,6 +130,40 @@ export const envSchema = z
         code: 'custom',
         path: ['PUSH_PROVIDER'],
         message: 'PUSH_PROVIDER=memory est réservé aux tests.',
+      });
+    }
+    if (env.EMAIL_PROVIDER === 'brevo' && !env.BREVO_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BREVO_API_KEY'],
+        message: 'Obligatoire avec EMAIL_PROVIDER=brevo (clé d’API Brevo).',
+      });
+    }
+    if (env.EMAIL_PROVIDER === 'brevo' && !env.EMAIL_FROM) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_FROM'],
+        message: 'Obligatoire avec EMAIL_PROVIDER=brevo (adresse de l’expéditeur).',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.EMAIL_PROVIDER === 'memory') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_PROVIDER'],
+        message: 'EMAIL_PROVIDER=memory est réservé aux tests.',
+      });
+    }
+    // Un lien de confirmation en http://localhost ne mènerait nulle part.
+    if (
+      env.NODE_ENV === 'production' &&
+      env.EMAIL_PROVIDER === 'brevo' &&
+      !env.PUBLIC_URL.startsWith('https://')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUBLIC_URL'],
+        message:
+          'En production, PUBLIC_URL doit être l’adresse publique en https:// (liens des emails).',
       });
     }
     // En production, l'admin web n'est servi qu'en HTTPS (cookie de session « Secure »).
@@ -146,7 +203,7 @@ export type Env = z.infer<typeof envSchema>;
  */
 export type ProductionSettings = Pick<
   Env,
-  'NODE_ENV' | 'PUSH_PROVIDER' | 'TRUST_PROXY' | 'LOG_FORMAT' | 'CONTACT_EMAIL'
+  'NODE_ENV' | 'PUSH_PROVIDER' | 'EMAIL_PROVIDER' | 'TRUST_PROXY' | 'LOG_FORMAT' | 'CONTACT_EMAIL'
 >;
 
 export function productionWarnings(env: ProductionSettings): string[] {
@@ -154,6 +211,11 @@ export function productionWarnings(env: ProductionSettings): string[] {
   return [
     ...(env.PUSH_PROVIDER !== 'fcm'
       ? ['PUSH_PROVIDER n’est pas « fcm » : aucune notification push ne sera envoyée.']
+      : []),
+    ...(env.EMAIL_PROVIDER !== 'brevo'
+      ? [
+          'EMAIL_PROVIDER n’est pas « brevo » : aucun email envoyé, les comptes ne peuvent pas être confirmés (ni rappel ni suppression des comptes non confirmés).',
+        ]
       : []),
     ...(env.TRUST_PROXY === 0
       ? ['TRUST_PROXY=0 : derrière Caddy, mettre 1 (sinon la limitation par IP vise le proxy).']

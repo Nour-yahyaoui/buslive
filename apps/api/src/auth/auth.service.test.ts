@@ -45,6 +45,7 @@ describe('AuthService.login — échecs répétés sur un même compte', () => {
       jwt as never,
       config as never,
       new RateLimitStore(),
+      { sendWelcome: jest.fn(async () => undefined) } as never,
     );
   });
 
@@ -97,5 +98,29 @@ describe('AuthService.login — échecs répétés sur un même compte', () => {
 
     now += 15 * 60 * 1000;
     await expect(login(GOOD)).resolves.toBeDefined();
+  });
+});
+
+describe('AuthService.register — email de confirmation', () => {
+  it('envoie le lien de confirmation au nouveau compte', async () => {
+    const created = { ...user, displayName: 'Passager', locale: 'fr' };
+    const users = {
+      findByEmail: jest.fn(async () => null),
+      create: jest.fn(async () => created),
+      toProfile: jest.fn(() => ({ id: user.id })),
+    };
+    const verification = { sendWelcome: jest.fn(async () => undefined) };
+    const service = new AuthService(
+      users as never,
+      { hash: jest.fn(async () => 'empreinte') } as never,
+      { issue: jest.fn(async () => ({ token: 'refresh', expiresAt: new Date() })) } as never,
+      { signAsync: jest.fn(async () => 'access') } as never,
+      { get: jest.fn(() => 900) } as never,
+      new RateLimitStore(),
+      verification as never,
+    );
+
+    await service.register({ email: EMAIL, password: GOOD, displayName: 'Passager', locale: 'fr' });
+    expect(verification.sendWelcome).toHaveBeenCalledWith(created);
   });
 });

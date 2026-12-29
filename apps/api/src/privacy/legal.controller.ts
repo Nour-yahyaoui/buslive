@@ -22,16 +22,22 @@ export function pageLocale(lang: string | undefined, acceptLanguage: string | un
 @Controller({ path: 'legal', version: VERSION_NEUTRAL })
 export class LegalController {
   private readonly contactEmail?: string;
+  /** DELETE_UNVERIFIED_ACCOUNTS : la politique annonce la suppression seulement si elle a lieu. */
+  private readonly deleteUnverifiedAccounts: boolean;
 
   constructor(config: ConfigService<Env, true>) {
     this.contactEmail = config.get('CONTACT_EMAIL', { infer: true });
+    this.deleteUnverifiedAccounts = config.get('DELETE_UNVERIFIED_ACCOUNTS', { infer: true });
   }
 
   @Get('privacy')
   @Header('Content-Type', 'text/html; charset=utf-8')
   @Header('Cache-Control', 'public, max-age=3600')
   privacy(@Query('lang') lang?: string, @Headers('accept-language') accept?: string): string {
-    return privacyPage(pageLocale(lang, accept), this.contactEmail);
+    return privacyPage(pageLocale(lang, accept), {
+      contactEmail: this.contactEmail,
+      deleteUnverifiedAccounts: this.deleteUnverifiedAccounts,
+    });
   }
 
   @Get('account-deletion')

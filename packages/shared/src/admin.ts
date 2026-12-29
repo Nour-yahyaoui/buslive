@@ -254,6 +254,8 @@ export const AdminUserSchema = z.object({
   /** Le numéro lui-même n'est pas montré aux modérateurs (inutile, et donnée personnelle). */
   hasPhone: z.boolean(),
   suspendedAt: z.iso.datetime().nullable(),
+  /** Adresse email confirmée (un compte jetable ne l'est souvent pas). */
+  emailVerified: z.boolean(),
   createdAt: z.iso.datetime(),
   reports: z.number().int(),
   rideOffers: z.number().int(),

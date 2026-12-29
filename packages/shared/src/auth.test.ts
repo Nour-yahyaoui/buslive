@@ -1,4 +1,12 @@
-import { EmailSchema, LoginSchema, RegisterSchema, REPLACEMENT_CHARACTER } from './auth';
+import {
+  EMAIL_VERIFICATION_RULES,
+  EmailSchema,
+  LoginSchema,
+  RegisterSchema,
+  REPLACEMENT_CHARACTER,
+  unverifiedAccountCutoffs,
+} from './auth';
+import { RETENTION_RULES } from './privacy';
 
 describe('EmailSchema', () => {
   it('nettoie les espaces et met en minuscules avant de valider', () => {
@@ -43,5 +51,21 @@ describe('RegisterSchema', () => {
 describe('LoginSchema', () => {
   it('n’impose pas la longueur minimale (anciens mots de passe)', () => {
     expect(LoginSchema.safeParse({ email: 'a@b.tn', password: 'x' }).success).toBe(true);
+  });
+});
+
+describe('unverifiedAccountCutoffs', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = new Date('2026-12-28T10:00:00.000Z');
+
+  it('rappel après 3 jours, suppression après 30 jours (et 27 jours après le rappel)', () => {
+    const cutoffs = unverifiedAccountCutoffs(now);
+    expect(now.getTime() - cutoffs.remindCreatedBefore.getTime()).toBe(3 * DAY);
+    expect(now.getTime() - cutoffs.deleteCreatedBefore.getTime()).toBe(30 * DAY);
+    expect(now.getTime() - cutoffs.deleteRemindedBefore.getTime()).toBe(27 * DAY);
+  });
+
+  it('la politique de confidentialité affiche la même durée', () => {
+    expect(RETENTION_RULES.unverifiedAccountDays).toBe(EMAIL_VERIFICATION_RULES.deleteAfterDays);
   });
 });

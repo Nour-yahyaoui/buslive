@@ -12,7 +12,7 @@ import { type Locale, RETENTION_RULES } from '@buslive/shared';
  */
 
 /** Échappe une valeur insérée dans le HTML (l'email vient de la configuration). */
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(
     /[&<>"']/g,
     (char) =>
@@ -20,8 +20,20 @@ function escapeHtml(value: string): string {
   );
 }
 
-function layout(locale: Locale, title: string, body: string): string {
+/**
+ * Mise en page commune des pages HTML servies par l'API. languageLinks = false
+ * pour une page dont l'adresse porte un jeton (« ?lang=… » le ferait perdre).
+ */
+export function pageLayout(
+  locale: Locale,
+  title: string,
+  body: string,
+  { languageLinks = true }: { languageLinks?: boolean } = {},
+): string {
   const ar = locale === 'ar';
+  const nav = languageLinks
+    ? '<nav><a href="?lang=fr">Français</a> · <a href="?lang=ar">العربية</a></nav>\n'
+    : '';
   return `<!doctype html>
 <html lang="${locale}" dir="${ar ? 'rtl' : 'ltr'}">
 <head>
@@ -38,28 +50,44 @@ function layout(locale: Locale, title: string, body: string): string {
 </style>
 </head>
 <body><main>
-<nav><a href="?lang=fr">Français</a> · <a href="?lang=ar">العربية</a></nav>
-${body}
+${nav}${body}
 </main></body>
 </html>`;
 }
 
 const R = RETENTION_RULES;
 
-export function privacyPage(locale: Locale, contactEmail?: string): string {
+export interface PrivacyPageOptions {
+  /** Adresse affichée pour exercer ses droits (CONTACT_EMAIL). */
+  contactEmail?: string;
+  /**
+   * Suppression automatique des comptes jamais confirmés (DELETE_UNVERIFIED_ACCOUNTS).
+   * Désactivée : la page ne l'annonce pas (ni dans le texte, ni dans le tableau).
+   */
+  deleteUnverifiedAccounts: boolean;
+}
+
+export function privacyPage(
+  locale: Locale,
+  { contactEmail, deleteUnverifiedAccounts }: PrivacyPageOptions,
+): string {
   const contact = contactEmail
     ? `<a href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a>`
     : null;
 
   if (locale === 'ar') {
-    return layout(
+    // Ligne vide quand la suppression est désactivée (sans effet dans un tableau HTML).
+    const unverifiedRow = deleteUnverifiedAccounts
+      ? `<tr><td>حساب بريده الإلكتروني غير مؤكَّد</td><td>${R.unverifiedAccountDays} يومًا</td></tr>`
+      : '';
+    return pageLayout(
       'ar',
       'سياسة الخصوصية',
       `<h1>سياسة الخصوصية</h1>
 <p>يساعد BusLive الركّاب في تونس على معرفة مكان الحافلات بفضل المواقع التي يشاركها ركّاب آخرون. نجمع أقلّ ما يمكن من البيانات، ولا نبيعها، ولا نعرض إشهارًا.</p>
 <h2>البيانات التي نعالجها</h2>
 <ul>
-<li><strong>الحساب</strong>: البريد الإلكتروني، الاسم الظاهر، كلمة المرور (محفوظة مشفّرة بطريقة لا رجعة فيها)، اللغة. رقم الهاتف اختياري، ولا يُستعمل إلا لمشاركة السيارة.</li>
+<li><strong>الحساب</strong>: البريد الإلكتروني، الاسم الظاهر، كلمة المرور (محفوظة مشفّرة بطريقة لا رجعة فيها)، اللغة. رقم الهاتف اختياري، ولا يُستعمل إلا لمشاركة السيارة. نرسل إلى بريدك رابطًا لتأكيده${deleteUnverifiedAccounts ? `؛ الحساب غير المؤكَّد يُحذف بعد ${R.unverifiedAccountDays} يومًا` : ''}.</li>
 <li><strong>الموقع</strong>: لعرض المحطات القريبة، يُرسل موقعك دون حفظه. أثناء «أنا في الحافلة» فقط، تُستعمل مواقعك لحساب موقع الحافلة؛ تبقى في الذاكرة ولا يُحفظ إلا آخر موقع، ويُمحى بعد ${R.liveSessionPositionDays} أيام. لا يرى الآخرون أبدًا هويّتك.</li>
 <li><strong>البلاغات والأصوات</strong>: نوع المشكلة والخط والمحطة، دون أيّ نص حرّ. يُحفظ بُعدك عن المحطة فقط، لا موقعك.</li>
 <li><strong>الإشعارات</strong>: رمز الهاتف الذي تمنحه Google Firebase، وتنبيهاتك ومفضّلاتك.</li>
@@ -70,9 +98,11 @@ export function privacyPage(locale: Locale, contactEmail?: string): string {
 <ul>
 <li>خرائط Google (Google Maps) لعرض الخريطة في التطبيق.</li>
 <li>Google Firebase Cloud Messaging لإرسال الإشعارات.</li>
+<li>Brevo لإرسال الرسائل الإلكترونية (تأكيد البريد الإلكتروني).</li>
 </ul>
 <h2>مدّة الحفظ</h2>
 <table>
+${unverifiedRow}
 <tr><td>آخر موقع لمشاركة منتهية</td><td>${R.liveSessionPositionDays} أيام</td></tr>
 <tr><td>البلاغات والأصوات</td><td>${R.reportDays} يومًا</td></tr>
 <tr><td>رحلات مشاركة السيارة (بعد تاريخها)</td><td>${R.rideOfferDays} يومًا</td></tr>
@@ -85,14 +115,17 @@ export function privacyPage(locale: Locale, contactEmail?: string): string {
     );
   }
 
-  return layout(
+  const unverifiedRow = deleteUnverifiedAccounts
+    ? `<tr><td>Compte dont l'adresse email n'est pas confirmée</td><td>${R.unverifiedAccountDays} jours</td></tr>`
+    : '';
+  return pageLayout(
     'fr',
     'Politique de confidentialité',
     `<h1>Politique de confidentialité</h1>
 <p>BusLive aide les voyageurs en Tunisie à savoir où sont les bus, grâce aux positions partagées par d'autres passagers. Nous collectons le moins de données possible, nous ne les vendons pas, et il n'y a pas de publicité.</p>
 <h2>Données traitées</h2>
 <ul>
-<li><strong>Compte</strong> : email, nom affiché, mot de passe (enregistré sous une forme irréversible), langue. Le téléphone est facultatif et ne sert qu'au covoiturage.</li>
+<li><strong>Compte</strong> : email, nom affiché, mot de passe (enregistré sous une forme irréversible), langue. Le téléphone est facultatif et ne sert qu'au covoiturage. Un lien t'est envoyé par email pour confirmer ton adresse${deleteUnverifiedAccounts ? ` ; un compte jamais confirmé est supprimé après ${R.unverifiedAccountDays} jours` : ''}.</li>
 <li><strong>Position</strong> : pour afficher les arrêts proches, ta position est envoyée sans être enregistrée. Seulement pendant « Je suis dans le bus », tes positions servent à calculer celle du bus : elles restent en mémoire, seule la dernière est enregistrée, puis effacée après ${R.liveSessionPositionDays} jours. Les autres ne voient jamais qui partage.</li>
 <li><strong>Signalements et votes</strong> : type de problème, ligne, arrêt, sans aucun texte libre. Seule ta distance à l'arrêt est gardée, pas ta position.</li>
 <li><strong>Notifications</strong> : le jeton du téléphone fourni par Google Firebase, tes alertes et tes favoris.</li>
@@ -103,9 +136,11 @@ export function privacyPage(locale: Locale, contactEmail?: string): string {
 <ul>
 <li>Google Maps, pour afficher la carte dans l'app.</li>
 <li>Google Firebase Cloud Messaging, pour envoyer les notifications.</li>
+<li>Brevo, pour envoyer les emails (confirmation de l'adresse).</li>
 </ul>
 <h2>Durées de conservation</h2>
 <table>
+${unverifiedRow}
 <tr><td>Dernière position d'un partage terminé</td><td>${R.liveSessionPositionDays} jours</td></tr>
 <tr><td>Signalements et votes</td><td>${R.reportDays} jours</td></tr>
 <tr><td>Trajets de covoiturage (après leur date)</td><td>${R.rideOfferDays} jours</td></tr>
@@ -123,7 +158,7 @@ export function accountDeletionPage(locale: Locale, contactEmail?: string): stri
     ? `<a href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a>`
     : null;
   if (locale === 'ar') {
-    return layout(
+    return pageLayout(
       'ar',
       'حذف الحساب',
       `<h1>حذف حسابك في BusLive</h1>
@@ -136,7 +171,7 @@ export function accountDeletionPage(locale: Locale, contactEmail?: string): stri
 ${contact ? `<p>لا يمكنك الدخول إلى التطبيق؟ راسلنا من بريد حسابك على ${contact}.</p>` : ''}`,
     );
   }
-  return layout(
+  return pageLayout(
     'fr',
     'Supprimer son compte',
     `<h1>Supprimer ton compte BusLive</h1>

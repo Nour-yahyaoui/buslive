@@ -20,6 +20,15 @@ describe('voteWeight', () => {
   ])('score %i → poids %d', (score, weight) => {
     expect(voteWeight(score)).toBeCloseTo(weight);
   });
+
+  it.each([
+    [0, 0.5],
+    [100, 1.5],
+    [-100, 0.125],
+  ])('adresse email non confirmée : score %i → poids %d (moitié)', (score, weight) => {
+    expect(voteWeight(score, false)).toBeCloseTo(weight);
+    expect(TRUST_RULES.unverifiedWeightFactor).toBe(0.5);
+  });
 });
 
 describe('trustLevel / clampScore', () => {

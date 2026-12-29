@@ -7,6 +7,8 @@ import request from 'supertest';
 
 import { hashToken } from '../src/auth/refresh-token.service';
 import { RATE_LIMIT_OPTIONS } from '../src/common/rate-limit/rate-limit.guard';
+import { EMAIL_SENDER } from '../src/email/email-sender';
+import type { MemoryEmailSender } from '../src/email/memory-email-sender';
 import { createTestApp, resetDatabase, type TestApp } from './utils';
 
 const PASSWORD = 'un-mot-de-passe-solide';
@@ -71,6 +73,88 @@ describe('Authentification (e2e)', () => {
         .expect(400);
       const paths = (response.body.errors as { path: string }[]).map((error) => error.path);
       expect(paths).toEqual(expect.arrayContaining(['email', 'password', 'displayName']));
+    });
+  });
+
+  describe('Confirmation de l’adresse email', () => {
+    const emails = () => testApp.app.get<MemoryEmailSender>(EMAIL_SENDER);
+    /** Chemin (avec le jeton) du lien contenu dans le dernier email. */
+    const lastLink = () => {
+      const match = /https?:\/\/[^/\s]+(\/api\/v1\/auth\/verify-email\?token=[\w-]+)/.exec(
+        emails().sent.at(-1)?.text ?? '',
+      );
+      return match?.[1] ?? '';
+    };
+
+    beforeEach(() => emails().clear());
+
+    it('inscription : un lien part par email ; l’ouvrir confirme l’adresse, une seule fois', async () => {
+      const body = await register();
+      expect(body.user.emailVerified).toBe(false);
+      // Suppression automatique désactivée par défaut : rien n'est annoncé dans l'app.
+      expect(body.user.deletedIfUnverified).toBe(false);
+      expect(emails().sent).toHaveLength(1);
+      expect(emails().sent[0]?.to).toBe(newUser.email);
+      const link = lastLink();
+      expect(link).not.toBe('');
+
+      const page = await http().get(link).expect(200);
+      expect(page.headers['content-type']).toContain('text/html');
+      expect(page.headers['cache-control']).toBe('no-store');
+      expect(page.text).toContain('Adresse confirmée');
+
+      const me = await http()
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${body.tokens.accessToken}`)
+        .expect(200);
+      expect(UserProfileSchema.parse(me.body).emailVerified).toBe(true);
+
+      // Lien déjà utilisé : page « plus valable » (et non une erreur).
+      expect((await http().get(link).expect(200)).text).toContain('n’est plus valable');
+    });
+
+    it('lien inconnu ou absent : même page « plus valable »', async () => {
+      await http()
+        .get(`/api/v1/auth/verify-email?token=${'a'.repeat(43)}`)
+        .expect(200)
+        .expect((response) => expect(response.text).toContain('n’est plus valable'));
+      await http().get('/api/v1/auth/verify-email').expect(200);
+    });
+
+    it('renvoi : un nouveau lien remplace l’ancien ; 409 une fois l’adresse confirmée', async () => {
+      const body = await register();
+      const auth = `Bearer ${body.tokens.accessToken}`;
+      const first = lastLink();
+
+      await http().post('/api/v1/auth/verify-email/resend').set('Authorization', auth).expect(204);
+      expect(emails().sent).toHaveLength(2);
+      const second = lastLink();
+      expect(second).not.toBe(first);
+      expect((await http().get(first)).text).toContain('n’est plus valable');
+      expect((await http().get(second)).text).toContain('Adresse confirmée');
+
+      await http().post('/api/v1/auth/verify-email/resend').set('Authorization', auth).expect(409);
+    });
+
+    it('compte non confirmé : son poids est divisé par deux', async () => {
+      const body = await register();
+      const auth = `Bearer ${body.tokens.accessToken}`;
+      const before = await http().get('/api/v1/me/trust').set('Authorization', auth).expect(200);
+      expect(before.body.weight).toBeCloseTo(0.5);
+
+      await http().get(lastLink()).expect(200);
+      const after = await http().get('/api/v1/me/trust').set('Authorization', auth).expect(200);
+      expect(after.body.weight).toBeCloseTo(1);
+    });
+
+    it('envoi en panne : l’inscription réussit quand même, le renvoi répond 503', async () => {
+      emails().failing = true;
+      const body = await register();
+      expect(body.user.emailVerified).toBe(false);
+      await http()
+        .post('/api/v1/auth/verify-email/resend')
+        .set('Authorization', `Bearer ${body.tokens.accessToken}`)
+        .expect(503);
     });
   });
 

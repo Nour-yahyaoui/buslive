@@ -10,6 +10,7 @@ import { session } from '@/auth/session';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { EmailVerificationCard } from '@/components/EmailVerificationCard';
 import { MyProposalsCard } from '@/components/MyProposalsCard';
 import { NotificationsCard } from '@/components/NotificationsCard';
 import { PhoneCard } from '@/components/PhoneCard';
@@ -77,6 +78,9 @@ export default function ProfileScreen() {
         )}
       </Card>
 
+      {state.status === 'signedIn' && !state.user.emailVerified ? (
+        <EmailVerificationCard user={state.user} />
+      ) : null}
       {state.status === 'signedIn' ? <TrustCard /> : null}
       {state.status === 'signedIn' ? <NotificationsCard user={state.user} /> : null}
       {state.status === 'signedIn' ? <PhoneCard user={state.user} /> : null}

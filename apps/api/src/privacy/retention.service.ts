@@ -15,6 +15,7 @@ export interface RetentionReport {
   rideOffers: number;
   refreshTokens: number;
   tripShares: number;
+  emailVerificationTokens: number;
 }
 
 /**
@@ -80,6 +81,11 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       where: { createdAt: { lt: new Date(ago(R.tripShareDays).getTime() - 3 * 60 * 60 * 1000) } },
     });
 
+    // Lien de confirmation expiré : inutilisable, effacé tout de suite.
+    const emailVerificationTokens = await this.prisma.emailVerificationToken.deleteMany({
+      where: { expiresAt: { lt: now } },
+    });
+
     const report: RetentionReport = {
       livePositionsCleared: livePositionsCleared.count,
       liveSessions: liveSessions.count,
@@ -88,6 +94,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       rideOffers: rideOffers.count,
       refreshTokens: refreshTokens.count,
       tripShares: tripShares.count,
+      emailVerificationTokens: emailVerificationTokens.count,
     };
     this.logger.log({ message: 'nettoyage des données', ...report });
     return report;

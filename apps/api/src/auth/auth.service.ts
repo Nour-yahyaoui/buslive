@@ -18,6 +18,7 @@ import { JwtService } from '@nestjs/jwt';
 
 import { RateLimitStore } from '../common/rate-limit/rate-limit.store';
 import type { Env } from '../config/env.schema';
+import { EmailVerificationService } from '../email-verification/email-verification.service';
 import { Prisma, type User } from '../generated/prisma/client';
 import { UsersService } from '../users/users.service';
 import type { AccessTokenPayload } from './auth.types';
@@ -48,6 +49,7 @@ export class AuthService {
     config: ConfigService<Env, true>,
     // Compteurs en mémoire, propres à AuthService (une seule instance de l'API).
     private readonly attempts: RateLimitStore,
+    private readonly verification: EmailVerificationService,
   ) {
     this.accessTokenTtl = config.get('JWT_ACCESS_TTL_SECONDS', { infer: true });
   }
@@ -74,6 +76,8 @@ export class AuthService {
       }
       throw error;
     }
+    // Lien de confirmation de l'adresse (un échec d'envoi ne bloque pas l'inscription).
+    await this.verification.sendWelcome(user);
 
     return this.buildAuthResponse(user, await this.refreshTokens.issue(user.id, userAgent));
   }

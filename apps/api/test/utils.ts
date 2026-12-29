@@ -43,16 +43,30 @@ export async function resetDatabase(prisma: PrismaService): Promise<void> {
       notifications, push_devices, alerts, favorite_stops, favorite_lines,
       moderation_actions, trip_shares, ride_flags, ride_requests, ride_offers, louage_routes, louage_stations,
       stops, localities, operators, governorates,
-      refresh_tokens, users
+      email_verification_tokens, refresh_tokens, users
     CASCADE
   `;
 }
 
-/** Crée un compte et renvoie son access token (pour appeler les routes protégées). */
-export async function registerUser(testApp: TestApp, email: string): Promise<string> {
+/**
+ * Crée un compte et renvoie son access token (pour appeler les routes protégées).
+ * Adresse email CONFIRMÉE par défaut (poids normal dans les signalements) ;
+ * { verified: false } pour un compte qui n'a pas encore ouvert le lien.
+ */
+export async function registerUser(
+  testApp: TestApp,
+  email: string,
+  { verified = true }: { verified?: boolean } = {},
+): Promise<string> {
   const response = await request(testApp.app.getHttpServer())
     .post('/api/v1/auth/register')
     .send({ email, password: 'un-mot-de-passe-solide', displayName: 'Passager' })
     .expect(201);
+  if (verified) {
+    await testApp.prisma.user.update({
+      where: { email: email.trim().toLowerCase() },
+      data: { emailVerifiedAt: new Date() },
+    });
+  }
   return (response.body as { tokens: { accessToken: string } }).tokens.accessToken;
 }

@@ -117,7 +117,14 @@ function SignedInAlerts() {
         {alerts.isPending ? (
           <ActivityIndicator color={colors.text} accessibilityLabel={t('common.loading')} />
         ) : alerts.error && !alerts.data ? (
-          <AppText color="notCame">{t('alerts.loadError')}</AppText>
+          <>
+            <AppText color="notCame">{t('alerts.loadError')}</AppText>
+            <Button
+              label={t('common.retry')}
+              variant="secondary"
+              onPress={() => void alerts.refetch()}
+            />
+          </>
         ) : alerts.data?.length === 0 ? (
           <AppText color="textMuted">{t('alerts.empty')}</AppText>
         ) : (

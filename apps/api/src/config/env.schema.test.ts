@@ -134,13 +134,76 @@ describe('validateEnv', () => {
     ).toThrow(/https/);
   });
 
+  it('emails : console par défaut, adresse publique locale', () => {
+    const env = validateEnv(validEnv);
+    expect(env.EMAIL_PROVIDER).toBe('log');
+    expect(env.EMAIL_FROM_NAME).toBe('BusLive');
+    expect(env.PUBLIC_URL).toBe('http://localhost:3000');
+    // Sans « / » final : les liens s'écrivent `${PUBLIC_URL}/api/v1/…`.
+    expect(validateEnv({ ...validEnv, PUBLIC_URL: 'https://buslive.tn/' }).PUBLIC_URL).toBe(
+      'https://buslive.tn',
+    );
+  });
+
+  it('exige la clé Brevo et l’expéditeur avec EMAIL_PROVIDER=brevo', () => {
+    expect(() => validateEnv({ ...validEnv, EMAIL_PROVIDER: 'brevo' })).toThrow(/BREVO_API_KEY/);
+    expect(() =>
+      validateEnv({ ...validEnv, EMAIL_PROVIDER: 'brevo', BREVO_API_KEY: 'cle-de-test' }),
+    ).toThrow(/EMAIL_FROM/);
+    const env = validateEnv({
+      ...validEnv,
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'cle-de-test',
+      EMAIL_FROM: 'no-reply@buslive.tn',
+    });
+    expect(env.EMAIL_PROVIDER).toBe('brevo');
+  });
+
+  it('en production, les liens envoyés par email sont en https', () => {
+    const brevo = {
+      ...productionEnv,
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'cle-de-test',
+      EMAIL_FROM: 'no-reply@buslive.tn',
+    };
+    expect(() => validateEnv(brevo)).toThrow(/PUBLIC_URL/);
+    expect(validateEnv({ ...brevo, PUBLIC_URL: 'https://buslive.tn' }).PUBLIC_URL).toBe(
+      'https://buslive.tn',
+    );
+  });
+
+  it('refuse les emails « memory » (tests) en production', () => {
+    expect(() => validateEnv({ ...productionEnv, EMAIL_PROVIDER: 'memory' })).toThrow(
+      /EMAIL_PROVIDER/,
+    );
+  });
+
+  it('suppression des comptes non confirmés : désactivée par défaut, même avec Brevo', () => {
+    const brevo = {
+      ...validEnv,
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'cle-de-test',
+      EMAIL_FROM: 'no-reply@buslive.tn',
+    };
+    expect(validateEnv(validEnv).DELETE_UNVERIFIED_ACCOUNTS).toBe(false);
+    expect(validateEnv(brevo).DELETE_UNVERIFIED_ACCOUNTS).toBe(false);
+    expect(
+      validateEnv({ ...brevo, DELETE_UNVERIFIED_ACCOUNTS: 'true' }).DELETE_UNVERIFIED_ACCOUNTS,
+    ).toBe(true);
+    expect(() => validateEnv({ ...validEnv, DELETE_UNVERIFIED_ACCOUNTS: 'oui' })).toThrow(
+      /DELETE_UNVERIFIED_ACCOUNTS/,
+    );
+  });
+
   it('avertit des réglages déconseillés en production', () => {
     const env = validateEnv({ ...productionEnv, CORS_ORIGINS: 'https://buslive.tn' });
-    expect(productionWarnings(env)).toHaveLength(4);
+    expect(productionWarnings(env)).toHaveLength(5);
+    expect(productionWarnings(env).join(' ')).toMatch(/EMAIL_PROVIDER/);
     expect(
       productionWarnings({
         ...env,
         PUSH_PROVIDER: 'fcm',
+        EMAIL_PROVIDER: 'brevo',
         TRUST_PROXY: 1,
         LOG_FORMAT: 'json',
         CONTACT_EMAIL: 'contact@buslive.tn',
