@@ -87,7 +87,8 @@
     "liveOnly": "« Bus qui approche » ne marche que si un passager partage la position du bus.",
     "pushDenied": "Notifications refusées : tes alertes s’affichent seulement ici.",
     "pushExpoGo": "Expo Go ne reçoit pas les notifications push : tes alertes s’affichent seulement ici.",
-    "pushPlatform": "Notifications push pas encore disponibles sur iPhone : tes alertes s’affichent ici."
+    "pushPlatform": "Notifications push pas encore disponibles sur iPhone : tes alertes s’affichent ici.",
+    "pushUnavailable": "Notifications push non disponibles dans cette version de l’app : tes alertes s’affichent seulement ici."
   },
   "profile": {
     "title": "Profil",
@@ -322,6 +323,7 @@
       "undetermined": "Pas encore autorisées.",
       "expoGo": "Non reçues dans Expo Go : il faut le build de développement.",
       "platform": "Pas encore disponibles sur iPhone.",
+      "unavailable": "Non disponibles dans cette version de l’app.",
       "failed": "Ce téléphone n’a pas pu être enregistré (Firebase non configuré ?)."
     },
     "allow": "Autoriser les notifications",

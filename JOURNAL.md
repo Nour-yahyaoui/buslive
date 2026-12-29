@@ -2571,3 +2571,39 @@ Expo Go. Branche `fix/essai-telephone`, un commit par point.
 - **Tester** : ouvrir l'app dans Expo Go, langue française : titres à gauche,
   onglets dans l'ordre Carte → Profil de gauche à droite. Passer en arabe dans
   le Profil (redémarrage), puis revenir au français.
+
+### Notifications : « Cannot find native module 'ExpoTopicSubscriptionModule' » dans Expo Go
+
+- **Cause** (deux défauts) :
+  - `isExpoGo()` comparait `Constants.executionEnvironment` à « storeClient ».
+    Cette valeur désigne aussi un build de développement (d'après
+    expo-constants), et avec le SDK 58 elle ne valait pas « storeClient » dans
+    Expo Go : `pushSupport()` répondait « supported », et l'app chargeait
+    expo-notifications. Le test officiel est `isRunningInExpoGo()` d'`expo`
+    (présence du module natif « ExpoGo »), celui d'expo-notifications lui-même ;
+  - au chargement, expo-notifications appelle `requireNativeModule` pour 13
+    modules natifs, dont `ExpoTopicSubscriptionModule`, absent d'Expo Go.
+    L'erreur ne pouvait pas être interceptée : Metro signale
+    (`ErrorUtils.reportFatalError`) un module qui échoue à son chargement, même
+    si la promesse de `import()` a un `.catch()`.
+- **Fait** :
+  - `isExpoGo()` → `isRunningInExpoGo()` (sert aussi au partage en direct :
+    l'arrière-plan est bien utilisé dans un build de développement) ;
+  - `pushSupport()` vérifie, sans erreur (`requireOptionalNativeModule`), que
+    les 13 modules natifs sont là ; sinon nouvel état « unavailable », avec un
+    message dans le Profil et l'onglet Alertes (fr/ar) ;
+  - `load()` refuse de charger le module si `pushSupport()` n'est pas
+    « supported » (erreur ordinaire, interceptée par les appelants) ;
+  - `PushProvider` calcule `pushSupport()` une seule fois.
+- **Tests** : nouveau `src/notifications/push.test.ts` (6 tests) ; 3
+  échouaient avant la correction (Expo Go détecté, état « expoGo », état
+  « unavailable »). Un test compare la liste des modules natifs aux fichiers
+  d'expo-notifications : une mise à jour qui en ajoute un le fait échouer.
+- **Fichiers** : `apps/mobile/src/live/environment.ts`,
+  `apps/mobile/src/notifications/push.ts`, `apps/mobile/src/notifications/push.test.ts`
+  (nouveau), `apps/mobile/src/notifications/PushProvider.tsx`,
+  `apps/mobile/app/(tabs)/alerts.tsx`, `apps/mobile/src/i18n/locales/fr.json`,
+  `apps/mobile/src/i18n/locales/ar.json`, `apps/mobile/README.md`, `JOURNAL.md`.
+- **Tester** : dans Expo Go, plus aucune erreur au démarrage ; Profil →
+  Notifications affiche « Non reçues dans Expo Go : il faut le build de
+  développement. ».

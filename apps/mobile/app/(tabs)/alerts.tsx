@@ -85,9 +85,11 @@ function SignedInAlerts() {
       ? t('alerts.pushExpoGo')
       : support === 'platform'
         ? t('alerts.pushPlatform')
-        : permission === 'denied'
-          ? t('alerts.pushDenied')
-          : null;
+        : support === 'unavailable'
+          ? t('alerts.pushUnavailable')
+          : permission === 'denied'
+            ? t('alerts.pushDenied')
+            : null;
 
   return (
     <Screen>

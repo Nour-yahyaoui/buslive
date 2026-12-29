@@ -165,8 +165,14 @@ dans l'onglet Alertes.
 ### Comment c'est construit
 
 - `src/notifications/push.ts` : seul fichier qui parle à `expo-notifications`. Le
-  module est **chargé à la demande**, jamais dans Expo Go (il y afficherait un
-  avertissement à chaque démarrage).
+  module est **chargé à la demande**, et seulement si tous ses modules natifs
+  sont présents (`NOTIFICATION_NATIVE_MODULES`, vérifiés par
+  `requireOptionalNativeModule`) : jamais dans Expo Go. Charger un module dont
+  le code natif manque affiche « Cannot find native module … », même si
+  l'erreur est interceptée. Expo Go est détecté par `isRunningInExpoGo()`
+  d'`expo` (`src/live/environment.ts`), pas par `Constants.executionEnvironment`.
+  Après une mise à jour d'expo-notifications, `push.test.ts` signale un nouveau
+  module natif à ajouter à la liste.
 - `PushProvider` : canaux Android (« Bus qui approche », « Perturbations »,
   « Mon compte »), enregistrement du téléphone à chaque démarrage (connecté et
   autorisé), ouverture du bon écran quand on touche une notification, et langue
