@@ -58,7 +58,9 @@ export function UsersPage() {
               <th>Confiance</th>
               <th>Activité</th>
               <th>Créé</th>
-              <th />
+              <th>
+                <span className="visually-hidden">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>

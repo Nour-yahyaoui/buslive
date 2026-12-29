@@ -19,21 +19,27 @@ export interface AppTextProps extends TextProps {
   color?: keyof ThemeColors;
 }
 
+/** Variantes annoncées comme des titres : TalkBack et VoiceOver permettent de sauter de titre en titre. */
+const HEADER_VARIANTS: ReadonlySet<Variant> = new Set(['heading', 'title']);
+
 /**
  * Texte de l'app : applique la police Readex Pro, la taille et la couleur du thème.
- * À utiliser à la place de <Text> partout.
+ * À utiliser à la place de <Text> partout. Un titre (heading, title) a le rôle
+ * « header » ; un grand chiffre qui n'est pas un titre passe accessibilityRole="text".
  */
 export function AppText({
   variant = 'body',
   weight,
   color = 'text',
   style,
+  accessibilityRole,
   ...props
 }: AppTextProps) {
   const { colors } = useTheme();
   return (
     <Text
       {...props}
+      accessibilityRole={accessibilityRole ?? (HEADER_VARIANTS.has(variant) ? 'header' : undefined)}
       style={[
         styles.base,
         {

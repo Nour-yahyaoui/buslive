@@ -25,7 +25,8 @@
     "noStopsNearby": "Aucun arrêt dans les environs.",
     "searchHere": "Rechercher dans cette zone",
     "locationDenied": "Position non autorisée : la carte est centrée sur Mahdia.",
-    "stopsError": "Impossible de charger les arrêts proches."
+    "stopsError": "Impossible de charger les arrêts proches.",
+    "liveBus": "Bus de la ligne {{code}}, en direct"
   },
   "lines": {
     "title": "Lignes",

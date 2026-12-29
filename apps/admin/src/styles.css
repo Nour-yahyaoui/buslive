@@ -47,6 +47,33 @@ a {
   color: inherit;
 }
 
+/*
+ * Focus clavier toujours visible (WCAG 2.4.7) : contour de la couleur du texte
+ * (contrasté en mode clair comme en sombre) ; dans la barre latérale, dont le
+ * fond est la couleur du texte, contour de la couleur de ses liens.
+ */
+:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+.sidebar :focus-visible {
+  outline-color: var(--bg);
+}
+
+/* Texte lu par les lecteurs d'écran, mais invisible à l'écran. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .layout {
   display: grid;
   grid-template-columns: 220px 1fr;

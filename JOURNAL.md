@@ -2195,3 +2195,41 @@ traité ensuite.
 - **À relire par une personne arabophone** : « دون تأكيد، سيُحذف حسابك ابتداءً من … »
   (email), « دون تأكيد، سيُحذف الحساب ابتداءً من … » (app) et l'objet
   « دون تأكيد، سيُحذف حسابك – BusLive ».
+
+### Point 18 — Accessibilité (mobile et admin) (29/12/2026)
+
+- **Fait** (tests écrits d'abord, vus en échec, puis corrections) :
+  - mobile :
+    - `AppText` : les variantes `heading` et `title` ont le rôle « header »
+      (TalkBack et VoiceOver permettent de sauter de titre en titre). Un grand
+      chiffre qui n'est pas un titre passe `accessibilityRole="text"`
+      (`StatsCard`) ;
+    - `Button` : nom explicite (`accessibilityLabel`), gardé pendant le
+      chargement, quand la roue remplace le texte ;
+    - `SegmentedControl` : zone tactile de 44 points de haut (40 avant) ;
+    - bus en direct : nouveau `LiveBusMarker` (`BusMarker.tsx`), annoncé
+      « Bus de la ligne 10, en direct » (titre du marqueur, lu par Google Maps
+      sur Android, et libellé pour iOS), sur la Carte et le détail d'une ligne ;
+      les arrêts du détail d'une ligne ont aussi leur nom en titre ;
+  - admin :
+    - contour visible au focus clavier sur toute la page (`:focus-visible`,
+      couleur du texte ; couleur des liens dans la barre latérale) ;
+    - colonne des boutons nommée « Actions » (texte invisible à l'écran,
+      `.visually-hidden`) dans Signalements, Covoiturage et Comptes ;
+    - case « ouvert » de chaque gouvernorat nommée avec le gouvernorat
+      (« Mahdia ouvert dans l'app ») : « Ouvert » seul était identique sur
+      chaque ligne.
+- **Fichiers** :
+  - mobile : `src/components/AppText.tsx`, `Button.tsx`, `SegmentedControl.tsx`,
+    `StatsCard.tsx`, `BusMarker.tsx`, `accessibility.test.tsx` (nouveau),
+    `app/(tabs)/index.tsx`, `app/lines/[id].tsx`, `src/screens.test.tsx`,
+    `fr.json`, `ar.json` (clé `map.liveBus`) ;
+  - admin : `src/styles.css`, `src/pages/ReportsPage.tsx`, `RidesPage.tsx`,
+    `UsersPage.tsx`, `NetworkPage.tsx`, `accessibility.test.tsx` (nouveau).
+- **Tester** :
+  - `pnpm test` (mobile : `accessibility.test.tsx` et `screens.test.tsx` ;
+    admin : `src/pages/accessibility.test.tsx`) ;
+  - à la main : sur Android, activer TalkBack, parcourir le Profil par titres
+    et toucher un bus en direct ; dans l'admin, naviguer avec Tab.
+- **À relire par une personne arabophone** : « حافلة الخط {{code}}، مباشر »
+  (`map.liveBus`).

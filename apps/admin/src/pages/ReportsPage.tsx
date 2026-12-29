@@ -59,7 +59,9 @@ export function ReportsPage() {
                 <th>Avis (poids)</th>
                 <th>Statut</th>
                 <th>Envoyé</th>
-                <th />
+                <th>
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>

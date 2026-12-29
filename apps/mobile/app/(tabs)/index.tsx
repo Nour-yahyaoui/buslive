@@ -9,7 +9,7 @@ import MapView, { Marker, type Region } from 'react-native-maps';
 
 import { fetchNearbyStops, queryKeys } from '@/api/network';
 import { AppText } from '@/components/AppText';
-import { BusMarker } from '@/components/BusMarker';
+import { LiveBusMarker } from '@/components/BusMarker';
 import { Button } from '@/components/Button';
 import { NearbyStopRow } from '@/components/NearbyStopRow';
 import { OfflineBanner } from '@/components/OfflineBanner';
@@ -85,13 +85,12 @@ export default function MapScreen() {
   const selectedStop = stops.find((stop) => stop.id === selectedStopId) ?? null;
   const canSearchHere = distanceMeters(mapCenter, searchCenter) > SEARCH_AGAIN_METERS;
 
-  // Bus en direct des lignes qui desservent les arrêts affichés.
-  const lineColors = useMemo(
-    () =>
-      new Map(stops.flatMap((stop) => stop.lines.map((line) => [line.id, line.color] as const))),
+  // Bus en direct des lignes qui desservent les arrêts affichés (code et couleur de la ligne).
+  const lineBadges = useMemo(
+    () => new Map(stops.flatMap((stop) => stop.lines.map((line) => [line.id, line] as const))),
     [stops],
   );
-  const vehicles = useLineVehicles([...lineColors.keys()]);
+  const vehicles = useLineVehicles([...lineBadges.keys()]);
   const { status: share } = useShare();
 
   function onRegionChangeComplete(region: Region) {
@@ -136,16 +135,18 @@ export default function MapScreen() {
               <StopMarker selected={stop.id === selectedStopId} />
             </Marker>
           ))}
-          {vehicles.map((vehicle) => (
-            <Marker
-              key={vehicle.id}
-              coordinate={{ latitude: vehicle.latitude, longitude: vehicle.longitude }}
-              anchor={{ x: 0.5, y: 0.5 }}
-              tracksViewChanges={false}
-            >
-              <BusMarker color={lineColors.get(vehicle.lineId) ?? colors.text} />
-            </Marker>
-          ))}
+          {vehicles.map((vehicle) => {
+            const badge = lineBadges.get(vehicle.lineId);
+            // Ligne qui n'est plus affichée (nouvelle recherche en cours) : pas de marqueur.
+            return badge ? (
+              <LiveBusMarker
+                key={vehicle.id}
+                vehicle={vehicle}
+                code={badge.code}
+                color={badge.color}
+              />
+            ) : null;
+          })}
         </MapView>
 
         <Pressable

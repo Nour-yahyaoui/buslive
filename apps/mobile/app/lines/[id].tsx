@@ -14,7 +14,7 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 
 import { fetchLine, queryKeys } from '@/api/network';
 import { AppText } from '@/components/AppText';
-import { BusMarker } from '@/components/BusMarker';
+import { LiveBusMarker } from '@/components/BusMarker';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { LineReportsSection } from '@/components/LineReportsSection';
@@ -176,20 +176,15 @@ function LineContent({ line }: { line: LineDetail }) {
             <Marker
               key={stop.id}
               coordinate={{ latitude: stop.latitude, longitude: stop.longitude }}
+              // Nom de l'arrêt : lu par le lecteur d'écran, affiché au toucher.
+              title={localizedName(stop, locale)}
               tracksViewChanges={false}
             >
               <StopMarker />
             </Marker>
           ))}
           {vehicles.map((vehicle) => (
-            <Marker
-              key={vehicle.id}
-              coordinate={{ latitude: vehicle.latitude, longitude: vehicle.longitude }}
-              anchor={{ x: 0.5, y: 0.5 }}
-              tracksViewChanges={false}
-            >
-              <BusMarker color={line.color} />
-            </Marker>
+            <LiveBusMarker key={vehicle.id} vehicle={vehicle} code={line.code} color={line.color} />
           ))}
         </MapView>
       </View>
