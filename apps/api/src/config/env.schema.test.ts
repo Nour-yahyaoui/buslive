@@ -1,4 +1,7 @@
-import { estimatedEntropyBits, productionWarnings, validateEnv } from './env.schema';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { envSchema, estimatedEntropyBits, productionWarnings, validateEnv } from './env.schema';
 
 const validEnv = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/buslive?schema=public',
@@ -210,5 +213,47 @@ describe('validateEnv', () => {
       }),
     ).toEqual([]);
     expect(productionWarnings(validateEnv(validEnv))).toEqual([]);
+  });
+});
+
+/** Variables (KEY=valeur) d'un fichier .env, lignes commentées « # KEY=… » comprises si demandé. */
+function readEnvFile(relativePath: string, withCommented = false): Record<string, string> {
+  const pattern = withCommented ? /^#?\s*([A-Z][A-Z0-9_]*)=(.*)$/ : /^([A-Z][A-Z0-9_]*)=(.*)$/;
+  return Object.fromEntries(
+    readFileSync(path.join(process.cwd(), relativePath), 'utf8')
+      .split('\n')
+      .map((line) => pattern.exec(line.trim()))
+      .filter((match) => match !== null)
+      .map((match) => [match[1], match[2]]),
+  );
+}
+
+describe('deploy/.env.production.example', () => {
+  const production = readEnvFile('../../deploy/.env.production.example');
+  /** Variables lues par Docker Compose (docker-compose.prod.yml), pas par l'API. */
+  const COMPOSE_ONLY = [
+    'DOMAIN',
+    'POSTGRES_USER',
+    'POSTGRES_PASSWORD',
+    'POSTGRES_DB',
+    'BACKUP_AGE_RECIPIENT',
+  ];
+
+  it('contient toutes les variables de apps/api/.env.example, et rien d’inconnu', () => {
+    const api = Object.keys(readEnvFile('.env.example', true));
+    expect(api.filter((key) => !(key in production))).toEqual([]);
+    const known = [...Object.keys(envSchema.shape), ...COMPOSE_ONLY];
+    expect(Object.keys(production).filter((key) => !known.includes(key))).toEqual([]);
+  });
+
+  it('valeurs factices : l’API refuse de démarrer tant que le secret JWT n’est pas remplacé', () => {
+    expect(() => validateEnv(production)).toThrow(/JWT_ACCESS_SECRET/);
+  });
+
+  it('une fois les secrets remplacés : configuration de production complète, sans avertissement', () => {
+    const env = validateEnv({ ...production, JWT_ACCESS_SECRET: HEX_SECRET });
+    expect(env.NODE_ENV).toBe('production');
+    expect(env.DELETE_UNVERIFIED_ACCOUNTS).toBe(false);
+    expect(productionWarnings(env)).toEqual([]);
   });
 });

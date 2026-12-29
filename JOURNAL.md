@@ -2233,3 +2233,81 @@ traité ensuite.
     et toucher un bus en direct ; dans l'admin, naviguer avec Tab.
 - **À relire par une personne arabophone** : « حافلة الخط {{code}}، مباشر »
   (`map.liveBus`).
+
+### Points 21, 22 et 24 — Configuration de production, sauvegardes chiffrées, CI du déploiement (29/12/2026)
+
+- **Point 21 — modèle de configuration de production** :
+  - `deploy/.env.production.example`, que le guide fait copier, était ignoré par
+    git (règle `.env.*`) : il n'existait pas dans le dépôt. Exception ajoutée
+    dans `.gitignore` (`!.env.production.example`) ; `deploy/.env.production`
+    reste ignoré ;
+  - le fichier contient des valeurs **factices** : toutes les variables de
+    `apps/api/.env.example`, celles du Compose (`DOMAIN`, `POSTGRES_*`),
+    `DELETE_UNVERIFIED_ACCOUNTS=false` et `BACKUP_AGE_RECIPIENT` (à remplir,
+    sinon aucune sauvegarde) ;
+  - test (`env.schema.test.ts`) : mêmes variables que `apps/api/.env.example`,
+    aucune variable inconnue, refusé tel quel en production (secret JWT
+    factice), valide et sans avertissement une fois le secret remplacé.
+- **Point 22 — sauvegardes chiffrées** :
+  - nouvelle image `deploy/backup.Dockerfile` (PostgreSQL 17 + age) ; `backup.sh`
+    a trois commandes : `loop` (service quotidien, 14 jours), `once`
+    (sauvegarde immédiate) et `restore` ;
+  - `pg_dump` passe directement dans `age --encrypt` pour la clé PUBLIQUE
+    `BACKUP_AGE_RECIPIENT` : rien en clair sur le disque ; `pipefail` et un
+    fichier temporaire renommé à la fin : jamais de sauvegarde tronquée.
+    Fichiers `buslive-AAAAMMJJ-HHMMSS.dump.age` ;
+  - sans clé publique valide (`age1…`), le service refuse de sauvegarder, avec
+    un message clair ;
+  - `restore.sh <sauvegarde> <clé privée>` : la clé privée est montée en
+    lecture seule le temps de la restauration, puis le script rappelle de
+    l'effacer (`shred -u`). En cas d'échec, l'API reste arrêtée ;
+  - `docs/DEPLOIEMENT.md` § 5 réécrit : création de la paire de clés, deux
+    copies de la clé privée hors du serveur, avertissement (sans elle, les
+    sauvegardes sont perdues), sauvegarde à la main, restauration, vérifications
+    (le jour du premier déploiement, puis chaque trimestre), changement de clé ;
+    tableau des secrets complété.
+- **Point 24 — CI du déploiement** :
+  - nouveau job `deploy` : construit les trois images de production (API, Caddy
+    avec l'admin, sauvegarde), valide le Compose de production avec
+    `.env.production.example` (`docker compose config`) et le `Caddyfile`
+    (`caddy validate`, dans l'image construite) ;
+  - job `e2e`, après le seed : `deploy/test-backup.sh` avec une clé **jetable**
+    (aucun secret) — sauvegarde chiffrée, refus d'une autre clé, restauration
+    dans une base vide, mêmes données table par table (dont les colonnes
+    PostGIS), puis nouvelle restauration par-dessus la base remplie et modifiée
+    (le cas de `restore.sh`) ; enfin `prisma migrate diff --exit-code` sur la
+    base restaurée (même schéma que `schema.prisma`).
+- **Fichiers** : `.gitignore`, `deploy/.env.production.example` (nouveau),
+  `deploy/backup.Dockerfile` (nouveau), `deploy/backup.sh`, `deploy/restore.sh`,
+  `deploy/test-backup.sh` (nouveau), `deploy/docker-compose.prod.yml`,
+  `.github/workflows/ci.yml`, `apps/api/src/config/env.schema.test.ts`,
+  `docs/DEPLOIEMENT.md`, `docs/SECURITE.md`, `docs/ARCHITECTURE.md`,
+  `README.md`. Les scripts de `deploy/` sont marqués exécutables dans git
+  (`restore.sh` ne l'était pas : `./restore.sh` aurait échoué sur le serveur).
+- **Tester** :
+  - `pnpm --filter @buslive/api test -- src/config` ;
+  - les parties Docker ne tournent que dans la CI (jobs `deploy` et `e2e`) ;
+    sur une machine Linux avec Docker :
+    `docker build -f deploy/backup.Dockerfile -t buslive-backup .`, puis
+    `PGHOST=localhost PGUSER=… PGPASSWORD=… PGDATABASE=buslive bash deploy/test-backup.sh`.
+- **À faire soi-même** : créer la paire de clés age et ses deux copies hors du
+  serveur (`docs/DEPLOIEMENT.md` § 5.1 et 5.2), mettre la clé publique dans
+  `BACKUP_AGE_RECIPIENT`, puis vérifier la première sauvegarde avec chaque copie
+  (§ 5.5).
+
+### Lot 1 (suite) — Image de sauvegarde sous Debian 12 (29/12/2026)
+
+- **Problème** (CI de la PR #17) : `backup.Dockerfile` partait de
+  `postgis/postgis:17-3.5`, construite sur Debian 11 (bullseye). Le dépôt
+  PostgreSQL de Debian 11 a été retiré d'apt.postgresql.org : `apt-get update`
+  échoue (404), donc l'image de sauvegarde ne se construit plus : échec du job
+  `deploy`. Le job `e2e` construit la même image (étape « Sauvegarde chiffrée
+  puis restauration », sa seule étape qui utilise apt) : même échec, et les
+  étapes suivantes, dont les tests e2e, ne tournent pas.
+- **Fait** : l'image part de `postgres:17-bookworm` (image officielle,
+  Debian 12). Les scripts n'utilisent que `bash`, `pg_dump`, `pg_restore`,
+  `psql`, `age`, `age-keygen` et des outils de base (`date`, `du`, `find`…) :
+  rien de PostGIS côté client. Même utilisateur (root, aucune directive `USER`
+  dans les deux images), mêmes droits sur les fichiers.
+- **Fichiers** : `deploy/backup.Dockerfile`, `JOURNAL.md`.
+- **Tester** : la CI (jobs `deploy` et `e2e`).

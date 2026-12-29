@@ -16,6 +16,8 @@ apps/api/src/generated/
 .env
 .env.*
 !.env.example
+# Modèle de la configuration de production (valeurs factices seulement).
+!.env.production.example
 # Clés Firebase : compte de service de l'API, configuration Android et iOS de l'app
 secrets/
 *service-account*.json

@@ -105,5 +105,45 @@ jobs:
         run: |
           pnpm db:seed
           pnpm db:seed
+      # La sauvegarde de production de bout en bout, sur la base qui vient d'être remplie,
+      # avec une clé JETABLE créée pendant le test (aucun secret) : sauvegarder et
+      # chiffrer, déchiffrer, restaurer dans une base vide, comparer les données.
+      - name: Sauvegarde chiffrée puis restauration (clé jetable)
+        env:
+          PGHOST: localhost
+          PGUSER: buslive
+          PGPASSWORD: buslive
+          PGDATABASE: buslive
+        run: |
+          docker build -f deploy/backup.Dockerfile -t buslive-backup .
+          bash deploy/test-backup.sh
+      - name: La base restaurée a exactement le schéma de schema.prisma
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgresql://buslive:buslive@localhost:5432/buslive_restored?schema=public
+        run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       - name: Tests e2e avec seuils de couverture (base « buslive_test » créée automatiquement)
         run: pnpm --filter @buslive/api run test:e2e:coverage
+
+  deploy:
+    name: Images Docker et configuration de production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v7
+      # Le modèle versionné, avec ses valeurs factices : la CI vérifie aussi qu'il
+      # suffit à faire tenir le Compose de production (aucune variable oubliée).
+      - name: Configuration de production d'exemple
+        run: cp .env.production.example .env.production
+      - name: Compose de production valide
+        run: docker compose -f docker-compose.prod.yml --env-file .env.production config --quiet
+      - name: Construction des images (API, Caddy avec l'admin, sauvegarde)
+        run: docker compose -f docker-compose.prod.yml --env-file .env.production build
+      - name: Caddyfile valide (dans l'image construite)
+        run: >-
+          docker compose -f docker-compose.prod.yml --env-file .env.production
+          run --rm --no-deps caddy
+          caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

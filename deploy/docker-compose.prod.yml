@@ -95,19 +95,24 @@ services:
         condition: service_healthy
     logging: *logging
 
-  # Sauvegarde quotidienne de la base (format « custom » de pg_dump), gardée 14 jours.
+  # Sauvegarde quotidienne de la base, CHIFFRÉE (age), gardée 14 jours (voir backup.sh).
+  # Aussi : « run --rm backup once » (sauvegarde immédiate) et restore.sh (restauration).
   backup:
-    image: postgis/postgis:17-3.5
+    image: buslive-backup:latest
+    build:
+      context: ..
+      dockerfile: deploy/backup.Dockerfile
     restart: unless-stopped
-    entrypoint: ['/bin/sh', '/backup.sh']
+    command: ['loop']
     environment:
       PGHOST: db
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB}
       BACKUP_KEEP_DAYS: '14'
+      # Clé PUBLIQUE age (« age1… ») : chiffre les sauvegardes. La clé privée n'est jamais ici.
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT}
     volumes:
-      - ./backup.sh:/backup.sh:ro
       - ./backups:/backups
     depends_on:
       db:
