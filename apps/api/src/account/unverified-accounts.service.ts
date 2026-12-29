@@ -1,6 +1,8 @@
 import { unverifiedAccountCutoffs } from '@buslive/shared';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
+import type { Env } from '../config/env.schema';
 import { EmailVerificationService } from '../email-verification/email-verification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountService } from './account.service';
@@ -21,8 +23,9 @@ export interface UnverifiedAccountsReport {
 /**
  * Comptes dont l'adresse email n'est pas confirmée (EMAIL_VERIFICATION_RULES) :
  * - après 3 jours : un rappel, une seule fois ;
- * - après 30 jours (et 27 jours après le rappel) : suppression du compte,
- *   comme une suppression demandée (signalements gardés sans auteur).
+ * - après 30 jours (et 27 jours après le rappel), SEULEMENT si
+ *   DELETE_UNVERIFIED_ACCOUNTS=true (désactivée par défaut) : suppression du
+ *   compte, comme une suppression demandée (signalements gardés sans auteur).
  * Les modérateurs et administrateurs ne sont jamais supprimés ici. Sans envoi
  * réel d'emails, personne ne peut confirmer : rien n'est fait.
  */
@@ -30,12 +33,17 @@ export interface UnverifiedAccountsReport {
 export class UnverifiedAccountsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(UnverifiedAccountsService.name);
   private timers: NodeJS.Timeout[] = [];
+  /** DELETE_UNVERIFIED_ACCOUNTS : sans elle, seul le rappel part. */
+  private readonly deletionEnabled: boolean;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly verification: EmailVerificationService,
     private readonly accounts: AccountService,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.deletionEnabled = config.get('DELETE_UNVERIFIED_ACCOUNTS', { infer: true });
+  }
 
   onModuleInit(): void {
     const run = () =>
@@ -82,6 +90,12 @@ export class UnverifiedAccountsService implements OnModuleInit, OnModuleDestroy 
       } catch (error) {
         this.logger.warn(`Rappel non envoyé (compte ${user.id}) : ${(error as Error).message}`);
       }
+    }
+
+    if (!this.deletionEnabled) {
+      const report = { reminded, deleted: 0, skipped: false };
+      this.logger.log({ message: 'comptes non confirmés (suppression désactivée)', ...report });
+      return report;
     }
 
     const toDelete = await this.prisma.user.findMany({

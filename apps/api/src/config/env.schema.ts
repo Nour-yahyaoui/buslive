@@ -95,6 +95,13 @@ export const envSchema = z
       .url()
       .default('http://localhost:3000')
       .transform((url) => url.replace(/\/+$/, '')),
+    // Suppression automatique des comptes jamais confirmés (30 jours après leur
+    // création, et au moins 27 jours après le rappel). Désactivée par défaut, même
+    // avec Brevo : sans elle, le compte reçoit seulement le rappel à 3 jours.
+    DELETE_UNVERIFIED_ACCOUNTS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
 
     // --- Production (phase 11) ---
     // text : lisible en développement ; json : une ligne JSON par événement (production).

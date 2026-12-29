@@ -19,12 +19,14 @@ interface EmailInput {
   link: string;
   /** Rappel (après 3 jours) plutôt que premier email. */
   reminder: boolean;
+  /** Suppression automatique activée (DELETE_UNVERIFIED_ACCOUNTS) : elle est annoncée. */
+  deletion: boolean;
 }
 
 /** Contenu de l'email de confirmation, dans la langue du compte. */
 export function verificationEmail(
   locale: Locale,
-  { displayName, link, reminder }: EmailInput,
+  { displayName, link, reminder, deletion }: EmailInput,
 ): Omit<EmailMessage, 'to'> {
   const ar = locale === 'ar';
   const paragraphs = ar
@@ -34,8 +36,12 @@ export function verificationEmail(
           ? `بريدك الإلكتروني غير مؤكَّد بعد. افتح هذا الرابط لتأكيده (صالح لمدة ${arabicDays(R.linkValidityDays)}):`
           : `أكّد بريدك الإلكتروني بفتح هذا الرابط (صالح لمدة ${arabicDays(R.linkValidityDays)}):`,
         link,
-        `ما دام بريدك غير مؤكَّد، تُحتسب بلاغاتك بوزن أقلّ. دون تأكيد، يُحذف حسابك بعد ${arabicDays(R.deleteAfterDays)} من إنشائه.`,
-        'لم تُنشئ حسابًا في BusLive؟ تجاهل هذه الرسالة: سيُحذف الحساب تلقائيًا.',
+        deletion
+          ? `ما دام بريدك غير مؤكَّد، تُحتسب بلاغاتك بوزن أقلّ. دون تأكيد، يُحذف حسابك بعد ${arabicDays(R.deleteAfterDays)} من إنشائه.`
+          : 'ما دام بريدك غير مؤكَّد، تُحتسب بلاغاتك بوزن أقلّ.',
+        deletion
+          ? 'لم تُنشئ حسابًا في BusLive؟ تجاهل هذه الرسالة: سيُحذف الحساب تلقائيًا.'
+          : 'لم تُنشئ حسابًا في BusLive؟ تجاهل هذه الرسالة.',
       ]
     : [
         `Bonjour ${displayName},`,
@@ -43,8 +49,12 @@ export function verificationEmail(
           ? `Ton adresse email n’est pas encore confirmée. Ouvre ce lien pour la confirmer (valable ${R.linkValidityDays} jours) :`
           : `Confirme ton adresse email en ouvrant ce lien (valable ${R.linkValidityDays} jours) :`,
         link,
-        `Tant qu’elle n’est pas confirmée, tes signalements comptent moins. Sans confirmation, ton compte sera supprimé ${R.deleteAfterDays} jours après sa création.`,
-        'Tu n’as pas créé de compte BusLive ? Ignore cet email : le compte sera supprimé automatiquement.',
+        deletion
+          ? `Tant qu’elle n’est pas confirmée, tes signalements comptent moins. Sans confirmation, ton compte sera supprimé ${R.deleteAfterDays} jours après sa création.`
+          : 'Tant qu’elle n’est pas confirmée, tes signalements comptent moins.',
+        deletion
+          ? 'Tu n’as pas créé de compte BusLive ? Ignore cet email : le compte sera supprimé automatiquement.'
+          : 'Tu n’as pas créé de compte BusLive ? Ignore cet email.',
       ];
   const subject = ar
     ? `${reminder ? 'تذكير: ' : ''}أكّد بريدك الإلكتروني – BusLive`

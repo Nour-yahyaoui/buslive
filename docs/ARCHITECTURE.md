@@ -45,9 +45,12 @@ cible, et précise ce qui existe déjà.
 - **Adresse email confirmée** par un lien envoyé à l'inscription (Brevo,
   `src/email/`, `src/email-verification/`). Sans confirmation, le compte
   garde l'accès, mais ses signalements et ses votes pèsent moitié moins ;
-  un rappel part à 3 jours, et le compte est supprimé à 30 jours
-  (`UnverifiedAccountsService`, règles `EMAIL_VERIFICATION_RULES`). Les
-  comptes créés avant cette règle sont considérés comme confirmés.
+  un rappel part à 3 jours (`UnverifiedAccountsService`, règles
+  `EMAIL_VERIFICATION_RULES`). La suppression à 30 jours (au moins 27 jours
+  après le rappel) n'a lieu que si `DELETE_UNVERIFIED_ACCOUNTS=true`
+  (désactivée par défaut) ; le profil (`deletedIfUnverified`), l'email et la
+  politique de confidentialité ne l'annoncent que dans ce cas. Les comptes créés
+  avant cette règle sont considérés comme confirmés.
 - **Rotation** à chaque rafraîchissement. Si un ancien jeton est présenté à
   nouveau, toute la session est révoquée.
 - **Sécurisé par défaut** : toutes les routes exigent un jeton, sauf celles

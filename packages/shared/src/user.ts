@@ -50,6 +50,12 @@ export const UserProfileSchema = z.object({
    * confirmé jusqu'au prochain rafraîchissement (pas de bandeau à tort).
    */
   emailVerified: z.boolean().default(true),
+  /**
+   * Ce compte sera supprimé s'il n'est pas confirmé à temps (suppression
+   * automatique activée sur le serveur, DELETE_UNVERIFIED_ACCOUNTS, et compte
+   * simple non confirmé). Absent (ancien profil en cache) : rien n'est annoncé.
+   */
+  deletedIfUnverified: z.boolean().default(false),
   createdAt: z.iso.datetime(),
 });
 

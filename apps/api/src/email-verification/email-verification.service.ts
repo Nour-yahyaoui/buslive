@@ -46,6 +46,8 @@ export interface VerificationResult {
 export class EmailVerificationService {
   private readonly logger = new Logger(EmailVerificationService.name);
   private readonly publicUrl: string;
+  /** DELETE_UNVERIFIED_ACCOUNTS : l'email annonce la suppression seulement si elle aura lieu. */
+  private readonly deletionEnabled: boolean;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -53,6 +55,7 @@ export class EmailVerificationService {
     config: ConfigService<Env, true>,
   ) {
     this.publicUrl = config.get('PUBLIC_URL', { infer: true });
+    this.deletionEnabled = config.get('DELETE_UNVERIFIED_ACCOUNTS', { infer: true });
   }
 
   /** Les emails partent-ils vraiment ? (false en mode console, EMAIL_PROVIDER=log) */
@@ -80,6 +83,7 @@ export class EmailVerificationService {
         displayName: user.displayName,
         link,
         reminder: kind === 'REMINDER',
+        deletion: this.deletionEnabled,
       }),
     });
   }

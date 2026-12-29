@@ -24,7 +24,7 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
 | Access token  | JWT HS256, 15 min, secret ≥ 32 caractères (refusé en production s'il vaut l'exemple ou s'il est trop prévisible : < 128 bits)                                                                                             |
 | Refresh token | Opaque, 30 j, seule l'empreinte SHA-256 est stockée, rotation à chaque usage                                                                                                                                              |
 | Vol de jeton  | Réutilisation d'un ancien refresh token ⇒ toute la session est révoquée, sauf dans les 30 s qui suivent sa rotation (réponse perdue) si la session est encore ouverte : le successeur est alors remplacé, une seule fois  |
-| Adresse email | Lien de confirmation à usage unique (jeton 256 bits, empreinte SHA-256 en base, 7 j ; un nouveau lien remplace l'ancien). Non confirmée : signalements et votes pèsent moitié moins, rappel à 3 j, compte supprimé à 30 j |
+| Adresse email | Lien de confirmation à usage unique (jeton 256 bits, empreinte SHA-256 en base, 7 j ; un nouveau lien remplace l'ancien). Non confirmée : signalements et votes pèsent moitié moins, rappel à 3 j, suppression si activée |
 | Admin web     | Cookie `httpOnly`, `Secure` en production, `SameSite=Strict`, chemin limité, origine vérifiée                                                                                                                             |
 | Mobile        | Refresh token dans le trousseau (`expo-secure-store`), access token en mémoire                                                                                                                                            |
 
@@ -96,6 +96,11 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
 - **Emails** (Brevo, `EMAIL_PROVIDER=brevo`) : seulement l'email de confirmation
   et son rappel, dans la langue du compte. Sans envoi réel (`log`), aucun
   compte n'est relancé ni supprimé (personne ne pourrait confirmer).
+- **Suppression des comptes non confirmés** : réglage à part,
+  `DELETE_UNVERIFIED_ACCOUNTS` (désactivé par défaut, même avec Brevo). Sans lui,
+  le compte reçoit seulement le rappel à 3 jours et reste ouvert. Activé, le compte
+  est supprimé 30 jours après sa création, et au moins 27 jours après le rappel ;
+  l'email, la politique de confidentialité et l'app ne l'annoncent que dans ce cas.
 - **Durées de conservation** (`RETENTION_RULES`, `@buslive/shared/privacy.ts`),
   appliquées chaque jour par `RetentionService` (notifications et appareils :
   `NotificationsService`) :
@@ -111,7 +116,7 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
   | Liens « Partager mon trajet »      | 7 jours (+ 3 h de trajet) |
   | Notifications                      | 30 jours                  |
   | Appareils push inactifs            | 60 jours                  |
-  | Compte à l'adresse non confirmée   | 30 jours (rappel à 3 j)   |
+  | Compte à l'adresse non confirmée   | 30 jours, si activée      |
   | Lien de confirmation d'adresse     | jusqu'à son expiration    |
 
 - **Suppression du compte** (dans l'app : Profil → Supprimer mon compte ; page

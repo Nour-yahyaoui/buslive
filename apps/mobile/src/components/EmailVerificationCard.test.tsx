@@ -27,6 +27,7 @@ const user: UserProfile = {
   phone: null,
   notifyReportOutcome: true,
   emailVerified: false,
+  deletedIfUnverified: false,
   createdAt: '2026-12-28T10:00:00.000Z',
 };
 
@@ -38,14 +39,14 @@ beforeAll(async () => {
 
 beforeEach(() => jest.clearAllMocks());
 
-async function renderCard() {
+async function renderCard(profile: UserProfile = user) {
   const client = new QueryClient({
     defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } },
   });
   await render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
-        <EmailVerificationCard user={user} />
+        <EmailVerificationCard user={profile} />
       </ThemeProvider>
     </QueryClientProvider>,
   );
@@ -56,6 +57,17 @@ describe('EmailVerificationCard', () => {
     await renderCard();
     expect(screen.getByText('Confirme ton adresse email')).toBeTruthy();
     expect(screen.getByText(/passager@example\.tn/)).toBeTruthy();
+  });
+
+  it('suppression automatique désactivée (par défaut) : aucune suppression annoncée', async () => {
+    await renderCard();
+    expect(screen.getByText(/tes signalements comptent moins/)).toBeTruthy();
+    expect(screen.queryByText(/supprimé/)).toBeNull();
+  });
+
+  it('suppression automatique activée : le délai est annoncé', async () => {
+    await renderCard({ ...user, deletedIfUnverified: true });
+    expect(screen.getByText(/le compte est supprimé 30 jours après sa création/)).toBeTruthy();
   });
 
   it('« Renvoyer l’email » : confirmation à l’écran', async () => {

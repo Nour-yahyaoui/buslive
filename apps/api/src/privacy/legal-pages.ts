@@ -57,12 +57,29 @@ ${nav}${body}
 
 const R = RETENTION_RULES;
 
-export function privacyPage(locale: Locale, contactEmail?: string): string {
+export interface PrivacyPageOptions {
+  /** Adresse affichée pour exercer ses droits (CONTACT_EMAIL). */
+  contactEmail?: string;
+  /**
+   * Suppression automatique des comptes jamais confirmés (DELETE_UNVERIFIED_ACCOUNTS).
+   * Désactivée : la page ne l'annonce pas (ni dans le texte, ni dans le tableau).
+   */
+  deleteUnverifiedAccounts: boolean;
+}
+
+export function privacyPage(
+  locale: Locale,
+  { contactEmail, deleteUnverifiedAccounts }: PrivacyPageOptions,
+): string {
   const contact = contactEmail
     ? `<a href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a>`
     : null;
 
   if (locale === 'ar') {
+    // Ligne vide quand la suppression est désactivée (sans effet dans un tableau HTML).
+    const unverifiedRow = deleteUnverifiedAccounts
+      ? `<tr><td>حساب بريده الإلكتروني غير مؤكَّد</td><td>${R.unverifiedAccountDays} يومًا</td></tr>`
+      : '';
     return pageLayout(
       'ar',
       'سياسة الخصوصية',
@@ -70,7 +87,7 @@ export function privacyPage(locale: Locale, contactEmail?: string): string {
 <p>يساعد BusLive الركّاب في تونس على معرفة مكان الحافلات بفضل المواقع التي يشاركها ركّاب آخرون. نجمع أقلّ ما يمكن من البيانات، ولا نبيعها، ولا نعرض إشهارًا.</p>
 <h2>البيانات التي نعالجها</h2>
 <ul>
-<li><strong>الحساب</strong>: البريد الإلكتروني، الاسم الظاهر، كلمة المرور (محفوظة مشفّرة بطريقة لا رجعة فيها)، اللغة. رقم الهاتف اختياري، ولا يُستعمل إلا لمشاركة السيارة. نرسل إلى بريدك رابطًا لتأكيده؛ الحساب غير المؤكَّد يُحذف بعد ${R.unverifiedAccountDays} يومًا.</li>
+<li><strong>الحساب</strong>: البريد الإلكتروني، الاسم الظاهر، كلمة المرور (محفوظة مشفّرة بطريقة لا رجعة فيها)، اللغة. رقم الهاتف اختياري، ولا يُستعمل إلا لمشاركة السيارة. نرسل إلى بريدك رابطًا لتأكيده${deleteUnverifiedAccounts ? `؛ الحساب غير المؤكَّد يُحذف بعد ${R.unverifiedAccountDays} يومًا` : ''}.</li>
 <li><strong>الموقع</strong>: لعرض المحطات القريبة، يُرسل موقعك دون حفظه. أثناء «أنا في الحافلة» فقط، تُستعمل مواقعك لحساب موقع الحافلة؛ تبقى في الذاكرة ولا يُحفظ إلا آخر موقع، ويُمحى بعد ${R.liveSessionPositionDays} أيام. لا يرى الآخرون أبدًا هويّتك.</li>
 <li><strong>البلاغات والأصوات</strong>: نوع المشكلة والخط والمحطة، دون أيّ نص حرّ. يُحفظ بُعدك عن المحطة فقط، لا موقعك.</li>
 <li><strong>الإشعارات</strong>: رمز الهاتف الذي تمنحه Google Firebase، وتنبيهاتك ومفضّلاتك.</li>
@@ -85,7 +102,7 @@ export function privacyPage(locale: Locale, contactEmail?: string): string {
 </ul>
 <h2>مدّة الحفظ</h2>
 <table>
-<tr><td>حساب بريده الإلكتروني غير مؤكَّد</td><td>${R.unverifiedAccountDays} يومًا</td></tr>
+${unverifiedRow}
 <tr><td>آخر موقع لمشاركة منتهية</td><td>${R.liveSessionPositionDays} أيام</td></tr>
 <tr><td>البلاغات والأصوات</td><td>${R.reportDays} يومًا</td></tr>
 <tr><td>رحلات مشاركة السيارة (بعد تاريخها)</td><td>${R.rideOfferDays} يومًا</td></tr>
@@ -98,6 +115,9 @@ export function privacyPage(locale: Locale, contactEmail?: string): string {
     );
   }
 
+  const unverifiedRow = deleteUnverifiedAccounts
+    ? `<tr><td>Compte dont l'adresse email n'est pas confirmée</td><td>${R.unverifiedAccountDays} jours</td></tr>`
+    : '';
   return pageLayout(
     'fr',
     'Politique de confidentialité',
@@ -105,7 +125,7 @@ export function privacyPage(locale: Locale, contactEmail?: string): string {
 <p>BusLive aide les voyageurs en Tunisie à savoir où sont les bus, grâce aux positions partagées par d'autres passagers. Nous collectons le moins de données possible, nous ne les vendons pas, et il n'y a pas de publicité.</p>
 <h2>Données traitées</h2>
 <ul>
-<li><strong>Compte</strong> : email, nom affiché, mot de passe (enregistré sous une forme irréversible), langue. Le téléphone est facultatif et ne sert qu'au covoiturage. Un lien t'est envoyé par email pour confirmer ton adresse ; un compte jamais confirmé est supprimé après ${R.unverifiedAccountDays} jours.</li>
+<li><strong>Compte</strong> : email, nom affiché, mot de passe (enregistré sous une forme irréversible), langue. Le téléphone est facultatif et ne sert qu'au covoiturage. Un lien t'est envoyé par email pour confirmer ton adresse${deleteUnverifiedAccounts ? ` ; un compte jamais confirmé est supprimé après ${R.unverifiedAccountDays} jours` : ''}.</li>
 <li><strong>Position</strong> : pour afficher les arrêts proches, ta position est envoyée sans être enregistrée. Seulement pendant « Je suis dans le bus », tes positions servent à calculer celle du bus : elles restent en mémoire, seule la dernière est enregistrée, puis effacée après ${R.liveSessionPositionDays} jours. Les autres ne voient jamais qui partage.</li>
 <li><strong>Signalements et votes</strong> : type de problème, ligne, arrêt, sans aucun texte libre. Seule ta distance à l'arrêt est gardée, pas ta position.</li>
 <li><strong>Notifications</strong> : le jeton du téléphone fourni par Google Firebase, tes alertes et tes favoris.</li>
@@ -120,7 +140,7 @@ export function privacyPage(locale: Locale, contactEmail?: string): string {
 </ul>
 <h2>Durées de conservation</h2>
 <table>
-<tr><td>Compte dont l'adresse email n'est pas confirmée</td><td>${R.unverifiedAccountDays} jours</td></tr>
+${unverifiedRow}
 <tr><td>Dernière position d'un partage terminé</td><td>${R.liveSessionPositionDays} jours</td></tr>
 <tr><td>Signalements et votes</td><td>${R.reportDays} jours</td></tr>
 <tr><td>Trajets de covoiturage (après leur date)</td><td>${R.rideOfferDays} jours</td></tr>

@@ -178,6 +178,23 @@ describe('validateEnv', () => {
     );
   });
 
+  it('suppression des comptes non confirmés : désactivée par défaut, même avec Brevo', () => {
+    const brevo = {
+      ...validEnv,
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'cle-de-test',
+      EMAIL_FROM: 'no-reply@buslive.tn',
+    };
+    expect(validateEnv(validEnv).DELETE_UNVERIFIED_ACCOUNTS).toBe(false);
+    expect(validateEnv(brevo).DELETE_UNVERIFIED_ACCOUNTS).toBe(false);
+    expect(
+      validateEnv({ ...brevo, DELETE_UNVERIFIED_ACCOUNTS: 'true' }).DELETE_UNVERIFIED_ACCOUNTS,
+    ).toBe(true);
+    expect(() => validateEnv({ ...validEnv, DELETE_UNVERIFIED_ACCOUNTS: 'oui' })).toThrow(
+      /DELETE_UNVERIFIED_ACCOUNTS/,
+    );
+  });
+
   it('avertit des réglages déconseillés en production', () => {
     const env = validateEnv({ ...productionEnv, CORS_ORIGINS: 'https://buslive.tn' });
     expect(productionWarnings(env)).toHaveLength(5);

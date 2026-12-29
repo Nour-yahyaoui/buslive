@@ -41,6 +41,7 @@ const authResponse: AuthResponse = {
     phone: null,
     notifyReportOutcome: true,
     emailVerified: true,
+    deletedIfUnverified: false,
     createdAt: '2026-10-18T10:00:00.000Z',
   },
   tokens: {

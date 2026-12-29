@@ -15,7 +15,12 @@ describe('verificationEmail', () => {
   const link = 'https://buslive.tn/api/v1/auth/verify-email?token=abc';
 
   it('français : lien, validité, conséquences, et nom échappé dans le HTML', () => {
-    const email = verificationEmail('fr', { displayName: 'Ines <b>', link, reminder: false });
+    const email = verificationEmail('fr', {
+      displayName: 'Ines <b>',
+      link,
+      reminder: false,
+      deletion: true,
+    });
     expect(email.subject).toMatch(/Confirme ton adresse/);
     expect(email.text).toContain(link);
     expect(email.text).toContain(`${EMAIL_VERIFICATION_RULES.linkValidityDays} jours`);
@@ -26,13 +31,35 @@ describe('verificationEmail', () => {
   });
 
   it('rappel : objet différent', () => {
-    expect(verificationEmail('fr', { displayName: 'A', link, reminder: true }).subject).toMatch(
-      /^Rappel/,
+    expect(
+      verificationEmail('fr', { displayName: 'A', link, reminder: true, deletion: false }).subject,
+    ).toMatch(/^Rappel/);
+  });
+
+  it('suppression automatique désactivée : aucune suppression annoncée (fr et ar)', () => {
+    const input = { displayName: 'A', link, reminder: true, deletion: false };
+    const fr = verificationEmail('fr', input);
+    expect(fr.text).not.toContain('supprimé');
+    expect(fr.text).toContain('tes signalements comptent moins');
+    expect(fr.text).toContain('Ignore cet email.');
+    expect(verificationEmail('ar', input).text).not.toContain('حذف');
+  });
+
+  it('suppression automatique activée : suppression annoncée à 30 jours (fr et ar)', () => {
+    const input = { displayName: 'A', link, reminder: true, deletion: true };
+    expect(verificationEmail('fr', input).text).toContain(
+      `supprimé ${EMAIL_VERIFICATION_RULES.deleteAfterDays} jours après sa création`,
     );
+    expect(verificationEmail('ar', input).text).toContain('يُحذف حسابك');
   });
 
   it('arabe : texte de droite à gauche', () => {
-    const email = verificationEmail('ar', { displayName: 'إيناس', link, reminder: false });
+    const email = verificationEmail('ar', {
+      displayName: 'إيناس',
+      link,
+      reminder: false,
+      deletion: false,
+    });
     expect(email.subject).toContain('أكّد');
     expect(email.text).toContain(link);
     expect(email.html).toContain('dir="rtl"');
@@ -102,13 +129,20 @@ describe('EmailVerificationService', () => {
       ),
     },
   };
-  const config = { get: jest.fn(() => 'https://buslive.tn') };
+  /** DELETE_UNVERIFIED_ACCOUNTS ; les autres variables lues : PUBLIC_URL. */
+  let deletionEnabled = false;
+  const config = {
+    get: jest.fn((key: string) =>
+      key === 'DELETE_UNVERIFIED_ACCOUNTS' ? deletionEnabled : 'https://buslive.tn',
+    ),
+  };
 
   /** Jeton contenu dans le dernier email envoyé. */
   const lastToken = () => /token=([\w-]+)/.exec(sender.sent.at(-1)?.text ?? '')?.[1] ?? '';
 
   beforeEach(() => {
     jest.clearAllMocks();
+    deletionEnabled = false;
     tokens = [];
     users = [user()];
     sender = new MemoryEmailSender();
@@ -130,6 +164,16 @@ describe('EmailVerificationService', () => {
         expiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_RULES.linkValidityDays * DAY),
       },
     ]);
+  });
+
+  it('l’email annonce la suppression seulement si DELETE_UNVERIFIED_ACCOUNTS est activée', async () => {
+    await service.send(user(), 'REMINDER', now);
+    expect(sender.sent.at(-1)?.text).not.toContain('supprimé');
+
+    deletionEnabled = true;
+    const withDeletion = new EmailVerificationService(prisma as never, sender, config as never);
+    await withDeletion.send(user(), 'REMINDER', now);
+    expect(sender.sent.at(-1)?.text).toContain('ton compte sera supprimé');
   });
 
   it('un nouveau lien remplace l’ancien', async () => {

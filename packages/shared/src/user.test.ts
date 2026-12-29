@@ -43,4 +43,12 @@ describe('UserProfileSchema', () => {
     // Considéré confirmé jusqu'au prochain rafraîchissement (pas de faux bandeau).
     expect(UserProfileSchema.parse(profile).emailVerified).toBe(true);
   });
+
+  it('suppression automatique : annoncée seulement si l’API le dit (absent = non)', () => {
+    const unverified = { ...profile, emailVerified: false };
+    expect(UserProfileSchema.parse(unverified).deletedIfUnverified).toBe(false);
+    expect(
+      UserProfileSchema.parse({ ...unverified, deletedIfUnverified: true }).deletedIfUnverified,
+    ).toBe(true);
+  });
 });

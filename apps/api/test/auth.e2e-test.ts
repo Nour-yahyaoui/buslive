@@ -91,6 +91,8 @@ describe('Authentification (e2e)', () => {
     it('inscription : un lien part par email ; l’ouvrir confirme l’adresse, une seule fois', async () => {
       const body = await register();
       expect(body.user.emailVerified).toBe(false);
+      // Suppression automatique désactivée par défaut : rien n'est annoncé dans l'app.
+      expect(body.user.deletedIfUnverified).toBe(false);
       expect(emails().sent).toHaveLength(1);
       expect(emails().sent[0]?.to).toBe(newUser.email);
       const link = lastLink();

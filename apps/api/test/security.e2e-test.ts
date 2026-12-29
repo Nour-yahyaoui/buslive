@@ -5,9 +5,11 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 
 import { seed } from '../prisma/seed/seed';
+import { AccountService } from '../src/account/account.service';
 import { UnverifiedAccountsService } from '../src/account/unverified-accounts.service';
 import { EMAIL_SENDER } from '../src/email/email-sender';
 import type { MemoryEmailSender } from '../src/email/memory-email-sender';
+import { EmailVerificationService } from '../src/email-verification/email-verification.service';
 import { RetentionService } from '../src/privacy/retention.service';
 import { createTestApp, registerUser, resetDatabase, type TestApp } from './utils';
 
@@ -281,7 +283,7 @@ describe('Sécurité et vie privée (e2e)', () => {
   });
 
   describe('comptes dont l’adresse email n’est pas confirmée', () => {
-    it('rappel après 3 jours, suppression après 30 ; jamais un compte confirmé ni un modérateur', async () => {
+    it('rappel après 3 jours ; suppression après 30 seulement si DELETE_UNVERIFIED_ACCOUNTS est activée', async () => {
       const DAY = 24 * 60 * 60 * 1000;
       const now = new Date();
       const ago = (days: number) => new Date(now.getTime() - days * DAY);
@@ -289,7 +291,13 @@ describe('Sécurité et vie privée (e2e)', () => {
       const set = (email: string, data: object) =>
         testApp.prisma.user.update({ where: { email }, data });
 
-      for (const email of ['nc-recent', 'nc-relance', 'nc-ancien', 'nc-moderateur']) {
+      for (const email of [
+        'nc-recent',
+        'nc-relance',
+        'nc-ancien',
+        'nc-rappel-tardif',
+        'nc-moderateur',
+      ]) {
         await registerUser(testApp, `${email}@example.tn`, { verified: false });
       }
       await registerUser(testApp, 'nc-confirme@example.tn');
@@ -297,6 +305,11 @@ describe('Sécurité et vie privée (e2e)', () => {
       await set('nc-ancien@example.tn', {
         createdAt: ago(31),
         verificationReminderSentAt: ago(28),
+      });
+      // Créé il y a 35 jours, mais rappel parti il y a 10 jours seulement (règle des 27 jours).
+      await set('nc-rappel-tardif@example.tn', {
+        createdAt: ago(35),
+        verificationReminderSentAt: ago(10),
       });
       await set('nc-confirme@example.tn', { createdAt: ago(40) });
       await set('nc-moderateur@example.tn', {
@@ -309,19 +322,39 @@ describe('Sécurité et vie privée (e2e)', () => {
       });
       emails.clear();
 
+      const remaining = async () =>
+        (
+          await testApp.prisma.user.findMany({
+            where: { email: { startsWith: 'nc-' } },
+            select: { email: true },
+            orderBy: { email: 'asc' },
+          })
+        ).map((user) => user.email);
+
+      // 1. Configuration par défaut (DELETE_UNVERIFIED_ACCOUNTS absente) : le rappel
+      //    part, mais aucun compte n'est supprimé, même ancien.
       const job = testApp.app.get(UnverifiedAccountsService);
-      expect(await job.run(now)).toEqual({ reminded: 1, deleted: 1, skipped: false });
+      expect(await job.run(now)).toEqual({ reminded: 1, deleted: 0, skipped: false });
       expect(emails.sent.map((email) => email.to)).toEqual(['nc-relance@example.tn']);
       expect(emails.sent[0]?.subject).toMatch(/^Rappel/);
+      // Suppression désactivée : l'email n'en parle pas.
+      expect(emails.sent[0]?.text).not.toContain('supprimé');
+      expect(await remaining()).toHaveLength(6);
+
+      // 2. Suppression activée (DELETE_UNVERIFIED_ACCOUNTS=true) : seul le compte de
+      //    plus de 30 jours dont le rappel est parti depuis au moins 27 jours disparaît.
+      const jobWithDeletion = new UnverifiedAccountsService(
+        testApp.prisma,
+        testApp.app.get(EmailVerificationService),
+        testApp.app.get(AccountService),
+        { get: () => true } as never,
+      );
+      expect(await jobWithDeletion.run(now)).toEqual({ reminded: 0, deleted: 1, skipped: false });
       expect(await testApp.prisma.user.findUnique({ where: { id: ancien.id } })).toBeNull();
-      const kept = await testApp.prisma.user.findMany({
-        where: { email: { startsWith: 'nc-' } },
-        select: { email: true },
-        orderBy: { email: 'asc' },
-      });
-      expect(kept.map((user) => user.email)).toEqual([
+      expect(await remaining()).toEqual([
         'nc-confirme@example.tn',
         'nc-moderateur@example.tn',
+        'nc-rappel-tardif@example.tn',
         'nc-recent@example.tn',
         'nc-relance@example.tn',
       ]);
@@ -337,9 +370,10 @@ describe('Sécurité et vie privée (e2e)', () => {
       expect(fr.headers['content-type']).toContain('text/html');
       expect(fr.text).toContain('Politique de confidentialité');
       expect(fr.text).toContain('7 jours');
-      // Comptes non confirmés supprimés après 30 jours ; emails envoyés par Brevo.
-      expect(fr.text).toContain('30 jours');
+      // Emails envoyés par Brevo ; suppression des comptes non confirmés désactivée
+      // par défaut : la page n'en parle pas (les deux cas : legal-pages.test.ts).
       expect(fr.text).toContain('Brevo');
+      expect(fr.text).not.toContain('jamais confirmé est supprimé');
       const ar = await http().get('/legal/privacy').set('Accept-Language', 'ar-TN').expect(200);
       expect(ar.text).toContain('dir="rtl"');
       const deletion = await http().get('/legal/account-deletion?lang=fr').expect(200);

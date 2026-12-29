@@ -82,15 +82,16 @@ export type LoginInput = z.infer<typeof LoginSchema>;
 /**
  * Un compte non confirmé garde l'accès à tout, mais ses signalements et ses
  * votes pèsent moitié moins (TRUST_RULES.unverifiedWeightFactor). Sans
- * confirmation, un rappel part après 3 jours, puis le compte est supprimé
- * après 30 jours (durée affichée dans la politique de confidentialité).
+ * confirmation, un rappel part après 3 jours. La suppression après 30 jours
+ * n'a lieu que si le serveur l'active (DELETE_UNVERIFIED_ACCOUNTS, désactivée
+ * par défaut) ; la politique de confidentialité ne l'annonce que dans ce cas.
  */
 export const EMAIL_VERIFICATION_RULES = {
   /** Validité d'un lien de confirmation (un nouveau lien remplace l'ancien). */
   linkValidityDays: 7,
   /** Rappel par email au compte toujours pas confirmé. */
   reminderAfterDays: 3,
-  /** Compte jamais confirmé : supprimé. */
+  /** Compte jamais confirmé : supprimé (seulement si DELETE_UNVERIFIED_ACCOUNTS=true). */
   deleteAfterDays: 30,
 } as const;
 

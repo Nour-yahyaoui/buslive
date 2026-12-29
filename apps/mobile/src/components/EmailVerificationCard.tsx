@@ -54,12 +54,13 @@ export function EmailVerificationCard({ user }: { user: UserProfile }) {
   return (
     <Card style={styles.card}>
       <AppText variant="heading">{t('verification.title')}</AppText>
-      <AppText color="textMuted">
-        {t('verification.message', {
-          email: user.email,
-          days: EMAIL_VERIFICATION_RULES.deleteAfterDays,
-        })}
-      </AppText>
+      <AppText color="textMuted">{t('verification.message', { email: user.email })}</AppText>
+      {/* Annoncée seulement si le serveur supprime vraiment (DELETE_UNVERIFIED_ACCOUNTS). */}
+      {user.deletedIfUnverified ? (
+        <AppText color="textMuted">
+          {t('verification.deletion', { days: EMAIL_VERIFICATION_RULES.deleteAfterDays })}
+        </AppText>
+      ) : null}
       {message ? (
         <AppText
           variant="caption"

@@ -30,6 +30,9 @@ function applyTestEnv() {
   process.env.PUSH_PROVIDER = 'memory';
   // Emails gardés en mémoire (confirmation de l'adresse) : app.get(EMAIL_SENDER).
   process.env.EMAIL_PROVIDER = 'memory';
+  // Valeur par défaut, même si apps/api/.env l'active : le test de la tâche
+  // quotidienne crée lui-même sa version « suppression activée ».
+  process.env.DELETE_UNVERIFIED_ACCOUNTS = 'false';
   // Origine du tableau de bord web (cookies de session, vérification de l'origine).
   process.env.CORS_ORIGINS = 'http://localhost:5173';
   // Pas de ligne de journal par requête (le test dédié l'active lui-même).

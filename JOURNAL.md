@@ -2110,3 +2110,39 @@ traité ensuite.
     adresse » dans le Profil ;
   - avant la production : compte Brevo, domaine expéditeur validé,
     `BREVO_API_KEY`, `EMAIL_FROM`, `PUBLIC_URL`.
+
+### Point 12 (suite) — Interrupteur de la suppression des comptes non confirmés
+
+- **Fait** :
+  - nouvelle variable `DELETE_UNVERIFIED_ACCOUNTS` (`true` / `false`),
+    **désactivée par défaut**, même avec `EMAIL_PROVIDER=brevo` ;
+  - désactivée : la tâche quotidienne envoie toujours le rappel à 3 jours, mais
+    ne cherche ni ne supprime aucun compte ; l'email, la politique de
+    confidentialité (texte et tableau des durées) et la carte du Profil
+    n'annoncent aucune suppression ;
+  - activée : comportement d'avant, inchangé (suppression à 30 jours, et au
+    moins 27 jours après le rappel ; jamais un modérateur ni un
+    administrateur), annoncée dans l'email, la politique et l'app ;
+  - l'app sait si la suppression la concerne grâce au nouveau champ du profil
+    `deletedIfUnverified` (`false` pour un ancien profil en cache) ; le texte de
+    la carte est coupé en deux clés (`verification.message`,
+    `verification.deletion`).
+- **Fichiers** :
+  - shared : `user.ts` (+ test), commentaires de `auth.ts` et `privacy.ts` ;
+  - API : `src/config/env.schema.ts` (+ test), `.env.example`,
+    `src/account/unverified-accounts.service.ts` (+ test),
+    `src/email-verification/verification-content.ts`,
+    `email-verification.service.ts` (+ test), `src/privacy/legal-pages.ts`,
+    `legal-pages.test.ts` (nouveau), `legal.controller.ts`,
+    `src/users/users.service.ts`, `users.service.test.ts` (nouveau),
+    `test/security.e2e-test.ts`, `test/auth.e2e-test.ts`, `test/test-env.cjs` ;
+  - mobile : `src/components/EmailVerificationCard.tsx` (+ test), `fr.json`,
+    `ar.json`, profils de test (`client.test.ts`, `AuthProvider.test.tsx`,
+    `ShareProvider.test.tsx`, `backgroundTask.test.ts`) ;
+  - docs : `SECURITE.md`, `ARCHITECTURE.md`.
+- **Tester** :
+  - `pnpm test` ; `pnpm test:e2e` (la tâche quotidienne y est testée
+    désactivée, puis activée, avec la règle des 27 jours) ;
+  - à la main : `/legal/privacy` ne parle pas de suppression ; avec
+    `DELETE_UNVERIFIED_ACCOUNTS=true` dans `apps/api/.env` (puis redémarrage de
+    l'API), la page et l'email affiché dans la console l'annoncent.
