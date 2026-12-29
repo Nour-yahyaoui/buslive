@@ -2311,3 +2311,44 @@ traité ensuite.
   dans les deux images), mêmes droits sur les fichiers.
 - **Fichiers** : `deploy/backup.Dockerfile`, `JOURNAL.md`.
 - **Tester** : la CI (jobs `deploy` et `e2e`).
+
+### Base PostgreSQL 17 + PostGIS 3.7 sous Debian 13 (29/12/2026)
+
+- **Pourquoi** : `postgis/postgis:17-3.5` repose sur Debian 11, qui n'a plus de
+  correctifs, et les étiquettes `*-3.5` ne sont plus mises à jour (README de
+  docker-postgis, décembre 2026). Changer d'image (donc de glibc) une fois la
+  base remplie peut corrompre les index de texte : on change maintenant, tant
+  qu'aucune base n'est à conserver.
+- **Fait** :
+  - `postgis/postgis:17-3.7` en développement (`docker-compose.yml`), en CI
+    (service du job `e2e`) et en production (`deploy/docker-compose.prod.yml`),
+    ainsi que dans la commande de test du guide. Vérifié dans l'image :
+    Debian 13.8 (trixie), PostgreSQL 17.12, PostGIS 3.7.0, glibc 2.41 ;
+  - image de sauvegarde sur le même Debian : `postgres:17-trixie` (`pg_dump`
+    17.12, age 1.2.1, utilisateur root) ;
+  - CI : nouvelle étape « Versions de la base (Debian, PostgreSQL, PostGIS) »
+    (après les migrations, quand la base est démarrée pour de bon), et versions
+    de l'image de sauvegarde affichées avant son test ;
+  - `postgis_tiger_geocoder`, `address_standardizer` et `fuzzystrmatch` : aucun
+    usage dans le code, les migrations (seulement `postgis`, `pg_trgm`,
+    `unaccent`) ni la documentation. L'image 3.7 ne les installe plus ; en
+    développement, `docker/postgres/init` remplace de toute façon le script de
+    l'image ;
+  - guide (`docs/DEPLOIEMENT.md` § 3, « Image de la base ») : récupérer les
+    correctifs (`pull db`, puis `up -d db`), et changer d'étiquette avec des
+    données = sauvegarde, nouvelle base, restauration ;
+  - `deploy/test-backup.sh` : comment le lancer sous Windows (Git Bash et
+    Docker Desktop).
+- **Vérifié en local** (Docker Desktop, base neuve) : migrations sans écart
+  (« empty migration »), seed deux fois, tests unitaires (shared 146, admin 16,
+  API 243, mobile 166), tests e2e (188), test des sauvegardes (les 6 étapes),
+  puis `migrate diff --exit-code` sur la base restaurée.
+- **Fichiers** : `docker-compose.yml`, `.github/workflows/ci.yml`,
+  `deploy/docker-compose.prod.yml`, `deploy/backup.Dockerfile`,
+  `deploy/test-backup.sh`, `docs/DEPLOIEMENT.md`, `JOURNAL.md`.
+- **Tester** :
+  - `pnpm db:up`, puis dans `apps/api` : `npx prisma migrate deploy` et
+    `pnpm db:seed` ;
+  - `pnpm test` et `pnpm test:e2e` ;
+  - `docker build -f deploy/backup.Dockerfile -t buslive-backup .`, puis
+    `deploy/test-backup.sh` (commande en tête du script).

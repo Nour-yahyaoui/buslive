@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 30
     services:
       db:
-        image: postgis/postgis:17-3.5
+        image: postgis/postgis:17-3.7
         env:
           POSTGRES_USER: buslive
           POSTGRES_PASSWORD: buslive
@@ -100,6 +100,13 @@ jobs:
         run: |
           pnpm exec prisma migrate deploy
           pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      # Les versions réellement testées (l'étiquette de l'image suit les correctifs),
+      # une fois la base démarrée pour de bon (les migrations viennent de passer).
+      - name: Versions de la base (Debian, PostgreSQL, PostGIS)
+        run: |
+          docker exec ${{ job.services.db.id }} sh -c '. /etc/os-release && echo "$PRETTY_NAME, Debian $(cat /etc/debian_version)"'
+          docker exec ${{ job.services.db.id }} psql -U buslive -d buslive -Atc \
+            "SELECT version() UNION ALL SELECT 'PostGIS ' || postgis_lib_version()"
       - name: 'Seed lancé deux fois (il doit être idempotent)'
         working-directory: apps/api
         run: |
@@ -116,6 +123,9 @@ jobs:
           PGDATABASE: buslive
         run: |
           docker build -f deploy/backup.Dockerfile -t buslive-backup .
+          # Même Debian et même PostgreSQL majeur que la base (étape « Versions de la base »).
+          docker run --rm --entrypoint sh buslive-backup -c \
+            '. /etc/os-release && echo "Image de sauvegarde : $PRETTY_NAME" && pg_dump --version && age --version'
           bash deploy/test-backup.sh
       - name: La base restaurée a exactement le schéma de schema.prisma
         working-directory: apps/api

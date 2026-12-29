@@ -144,6 +144,30 @@ cd deploy && docker compose -f docker-compose.prod.yml --env-file .env.productio
 contenait une migration incompatible avec l'ancien code : restaurer la
 sauvegarde faite avant la mise à jour (section 5.4).
 
+### Image de la base
+
+La base utilise `postgis/postgis:17-3.7` (PostgreSQL 17, PostGIS 3.7, Debian 13),
+la même image qu'en développement et dans la CI. `up -d --build` ne télécharge
+pas de nouvelle version de cette image : pour recevoir ses correctifs
+(PostgreSQL 17.x, PostGIS 3.7.x), une fois par mois :
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production pull db
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d db
+```
+
+(La base redémarre : l'API est indisponible quelques secondes.)
+
+⚠ **Changer d'étiquette** (une future `17-3.8`, ou `18-…`) peut changer de
+Debian, donc la version de glibc qui trie les textes : les index de texte d'une
+base existante peuvent alors être corrompus. Dans ce cas, ne pas réutiliser le
+volume de la base : sauvegarde (5.3), nouvelle base vide (nouveau volume) avec la
+nouvelle image, puis restauration (5.4), en essayant d'abord sur une machine de
+test (5.5). `pg_dump` et `pg_restore` reconstruisent les index : ils ne sont pas
+concernés. Toujours la même étiquette dans `docker-compose.yml`,
+`.github/workflows/ci.yml` et `deploy/docker-compose.prod.yml`, et la même
+Debian pour `deploy/backup.Dockerfile`.
+
 ## 4. Journaux
 
 ```bash
@@ -277,7 +301,7 @@ Une sauvegarde jamais ouverte n'est pas une sauvegarde.
   machine de test avec Docker (jamais sur le serveur de production) :
 
   ```bash
-  docker run -d --name buslive-essai -e POSTGRES_PASSWORD=essai postgis/postgis:17-3.5
+  docker run -d --name buslive-essai -e POSTGRES_PASSWORD=essai postgis/postgis:17-3.7
   sleep 20                                     # le temps que la base s'initialise
   docker exec buslive-essai createdb -U postgres essai
   age --decrypt --identity buslive-sauvegardes.key buslive-20261019-030000.dump.age \

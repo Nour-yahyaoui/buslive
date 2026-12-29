@@ -1,8 +1,12 @@
 #!/bin/bash
 # Test complet des sauvegardes, avec une clé JETABLE. Lancé par la CI (job e2e, après
-# les migrations et le seed), ou à la main sur une machine Linux avec Docker :
+# les migrations et le seed), ou à la main avec Docker, sur la base de développement
+# (pnpm db:up, migrations et seed faits) :
 #   docker build -f deploy/backup.Dockerfile -t buslive-backup .
 #   PGHOST=localhost PGUSER=buslive PGPASSWORD=… PGDATABASE=buslive bash deploy/test-backup.sh
+# Sous Windows (Git Bash + Docker Desktop), ajouter devant la 2e commande :
+#   MSYS_NO_PATHCONV=1 TMPDIR="$LOCALAPPDATA/Temp"
+# (sinon Git Bash réécrit les chemins des volumes « -v dossier:/work »).
 #
 # 1. clé jetable ; 2. sauvegarde chiffrée (commande « once » du service) ;
 # 3. une autre clé ne peut pas la déchiffrer ; 4. restauration dans une base VIDE

@@ -8,8 +8,9 @@ name: buslive
 
 services:
   db:
-    # PostgreSQL 17 + PostGIS 3.5 (requêtes géographiques : arrêts proches, distances…)
-    image: postgis/postgis:17-3.5
+    # PostgreSQL 17 + PostGIS 3.7 (requêtes géographiques : arrêts proches, distances…),
+    # sous Debian 13. Même image en CI et en production.
+    image: postgis/postgis:17-3.7
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Définis POSTGRES_USER dans .env}

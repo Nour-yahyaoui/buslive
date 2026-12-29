@@ -4,8 +4,8 @@
 # À construire depuis la RACINE du dépôt (fait par docker compose) :
 #   docker build -f deploy/backup.Dockerfile -t buslive-backup .
 #
-# Image officielle postgres sous Debian 12 (bookworm), dont le dépôt PostgreSQL est
-# toujours maintenu. PostGIS n'est pas nécessaire ici : ses fonctions et ses types
+# Image officielle postgres sous Debian 13 (trixie), le même Debian que la base
+# (postgis/postgis:17-3.7). PostGIS n'est pas nécessaire ici : ses fonctions et ses types
 # vivent dans la base (service « db ») ; pg_dump et pg_restore ne font que transporter
 # les objets, dont « CREATE EXTENSION postgis », exécuté par le serveur.
 # Le client doit avoir la MÊME version majeure que le serveur (17) : jamais un pg_dump
@@ -13,7 +13,7 @@
 # Utilisateur : root, comme toute image postgres lancée sans son script de démarrage.
 # Il lit la clé privée montée en lecture seule (restore.sh) et écrit les sauvegardes
 # dans /backups (fichiers 0644).
-FROM postgres:17-bookworm
+FROM postgres:17-trixie
 
 RUN apt-get update && apt-get install -y --no-install-recommends age \
     && rm -rf /var/lib/apt/lists/*
