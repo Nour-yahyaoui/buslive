@@ -58,6 +58,9 @@ export function authErrorMessage(error: unknown, t: TFunction): string {
   if (error instanceof NetworkError) return t('common.networkError');
   if (error instanceof ApiError) {
     if (error.status === 401) return t('auth.errors.invalidCredentials');
+    // 403 : compte suspendu par la modération (seul refus 403 de /auth/login ;
+    // l'inscription n'en renvoie pas). Texte traduit, pas le message de l'API.
+    if (error.status === 403) return t('auth.errors.suspended');
     if (error.status === 409) return t('auth.errors.emailTaken');
     if (error.status === 429) return t('auth.errors.tooManyAttempts');
   }

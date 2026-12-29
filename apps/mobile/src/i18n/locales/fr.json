@@ -123,7 +123,8 @@
     "errors": {
       "invalidCredentials": "Email ou mot de passe incorrect.",
       "emailTaken": "Un compte existe déjà avec cet email.",
-      "tooManyAttempts": "Trop de tentatives. Réessaie dans quelques instants."
+      "tooManyAttempts": "Trop de tentatives. Réessaie dans quelques instants.",
+      "suspended": "Ce compte est suspendu. Contacte l’équipe BusLive."
     },
     "validation": {
       "required": "Champ obligatoire.",

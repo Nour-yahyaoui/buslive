@@ -2536,6 +2536,28 @@ buslive-db-1` doit afficher `127.0.0.1:5432` ; sur le téléphone, l'app doit
 - **Tester** : `nvm use` (ou `fnm use`) dans le dossier doit choisir 22.19.0 ;
   sur GitHub, l'étape « Setup Node » de la CI doit afficher 22.19.0.
 
+### Compte suspendu : message clair à la connexion (29/12/2026)
+
+- **Problème** : un compte suspendu par la modération qui se connecte dans
+  l'app voyait « Une erreur est survenue. ». L'API refuse pourtant avec un 403
+  précis (`checkNotSuspended`), mais `authErrorMessage` ne traitait pas ce code.
+- **Fait** :
+  - `authErrorMessage` : 403 → `auth.errors.suspended`. Pour l'app, c'est le
+    seul refus 403 de `/auth/login` (les autres 403 concernent la connexion web
+    de l'admin), et l'inscription n'en renvoie pas ;
+  - textes : « Ce compte est suspendu. Contacte l’équipe BusLive. » et
+    « تم تعليق هذا الحساب. تواصل مع فريق BusLive. » (à faire relire par une
+    personne arabophone) ;
+  - tests écrits d'abord, vus en échec : `errorMessages.test.ts` (français et
+    arabe) et l'écran de connexion dans `accountFlows.test.tsx` (le message
+    affiché est celui de l'app, pas le texte de l'API).
+- **Fichiers** : `apps/mobile/src/auth/errorMessages.ts`,
+  `apps/mobile/src/auth/errorMessages.test.ts`, `apps/mobile/src/accountFlows.test.tsx`,
+  `apps/mobile/src/i18n/locales/fr.json`, `apps/mobile/src/i18n/locales/ar.json`,
+  `JOURNAL.md`.
+- **Tester** : `pnpm test` ; à la main, suspendre un compte dans l'admin
+  (Comptes), puis essayer de s'y connecter dans l'app.
+
 ## Essai sur téléphone (Expo Go) — corrections (29/12/2026)
 
 Problèmes trouvés par Ines en ouvrant l'app sur son téléphone Android avec
