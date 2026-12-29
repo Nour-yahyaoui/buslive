@@ -2405,3 +2405,33 @@ traité ensuite.
 - **Tester** : `pnpm --filter @buslive/admin test` (9 tests ; sans les
   confirmations, 6 échouent) ; à la main, dans l'admin, « Suspendre » puis
   « Annuler » dans la boîte : rien ne change.
+
+### Point 20 — Index pour les purges, la liste de l'admin et les votes (29/12/2026)
+
+- **Problème** : la purge quotidienne (`RetentionService`) filtre
+  `reports.created_at` et `stop_passage_observations.observed_at`, et la liste
+  des signalements de l'admin trie par `created_at` : aucun index ne commençait
+  par ces colonnes. `report_votes.user_id` (votes d'un compte, mis à NULL à sa
+  suppression) n'avait que l'index unique `(report_id, user_id)`.
+- **Fait** : migration `20261229140000_retention_indexes` (trois
+  `CREATE INDEX`, écrite à partir de `prisma migrate diff`) et `@@index` dans
+  `schema.prisma`. Plans mesurés avec `EXPLAIN` (parcours séquentiel interdit,
+  pour voir l'index utilisable) :
+  - purge des signalements : parcours de tout l'index `(user_id, created_at)`
+    → `reports_created_at_idx` ;
+  - liste de l'admin : lecture de toute la table puis tri → lecture de
+    `reports_created_at_idx` à l'envers, sans tri ;
+  - purge des passages observés : tout l'index `(direction_id, stop_id,
+observed_at)` → `stop_passage_observations_observed_at_idx` ;
+  - votes d'un compte : tout l'index unique → `report_votes_user_id_idx`.
+- **Vérifié** :
+  - base neuve (créée vide, puis supprimée) : les 15 migrations passent, aucun
+    écart avec `schema.prisma` ;
+  - base locale (avec le seed) : la migration passe, « empty migration »
+    ensuite, le seed repasse sans changement.
+- **Fichiers** : `apps/api/prisma/schema.prisma`,
+  `apps/api/prisma/migrations/20261229140000_retention_indexes/migration.sql`
+  (nouveau), `JOURNAL.md`.
+- **Tester** : dans `apps/api`, `npx prisma migrate deploy`, puis
+  `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`
+  (doit afficher « empty migration »).

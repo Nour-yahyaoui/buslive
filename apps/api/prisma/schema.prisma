@@ -480,6 +480,9 @@ model Report {
   @@index([stopId, status])
   @@index([status, expiresAt])
   @@index([userId, createdAt])
+  /// Purge quotidienne (RetentionService : created_at < limite) et liste de l'admin
+  /// (tri par date) : sans lui, toute la table ou tout un index était lu.
+  @@index([createdAt])
   @@map("reports")
 }
 
@@ -503,6 +506,9 @@ model ReportVote {
   // report_votes_report_id_live_key, écrit à la main dans la migration
   // 20261215120000_report_votes_live_unique (Prisma ne le décrit pas ici).
   @@unique([reportId, userId])
+  /// Votes d'un compte (dont la mise à NULL à sa suppression) : l'index unique
+  /// ci-dessus commence par report_id et ne sert pas ici.
+  @@index([userId])
   @@map("report_votes")
 }
 
@@ -541,6 +547,8 @@ model StopPassageObservation {
 
   @@index([lineId, observedAt])
   @@index([directionId, stopId, observedAt])
+  /// Purge quotidienne (RetentionService : observed_at < limite).
+  @@index([observedAt])
   @@map("stop_passage_observations")
 }
 
