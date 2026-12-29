@@ -1,4 +1,4 @@
-import { hasMinRole, TunisianPhoneSchema } from './user';
+import { hasMinRole, TunisianPhoneSchema, UserProfileSchema } from './user';
 
 describe('hasMinRole', () => {
   it('respecte la hiérarchie USER < MODERATOR < ADMIN', () => {
@@ -20,5 +20,27 @@ describe('TunisianPhoneSchema', () => {
 
   it.each(['1234567', '+33612345678', '+21612345678', '221234567'])('refuse « %s »', (input) => {
     expect(TunisianPhoneSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe('UserProfileSchema', () => {
+  const profile = {
+    id: '0b6a3c1e-5d4f-4a2b-8c9d-1e2f3a4b5c6d',
+    email: 'passager@example.tn',
+    displayName: 'Passager',
+    role: 'USER',
+    locale: 'fr',
+    phone: null,
+    notifyReportOutcome: true,
+    createdAt: '2026-12-28T10:00:00.000Z',
+  };
+
+  it('lit l’état de confirmation de l’adresse email', () => {
+    expect(UserProfileSchema.parse({ ...profile, emailVerified: false }).emailVerified).toBe(false);
+  });
+
+  it('un profil gardé en cache avant la confirmation des emails reste lisible', () => {
+    // Considéré confirmé jusqu'au prochain rafraîchissement (pas de faux bandeau).
+    expect(UserProfileSchema.parse(profile).emailVerified).toBe(true);
   });
 });

@@ -6,11 +6,11 @@
 // (PostGIS, phases 3+) restent ainsi lisibles, sans guillemets partout.
 
 generator client {
-  provider     = "prisma-client"
+  provider            = "prisma-client"
   // Client généré dans le code source (ignoré par git), régénéré par « pnpm install ».
-  output       = "../src/generated/prisma"
+  output              = "../src/generated/prisma"
   // NestJS tourne en CommonJS.
-  moduleFormat = "cjs"
+  moduleFormat        = "cjs"
   // Imports internes en « .js » : sans ce réglage, Prisma le déduit du tsconfig, absent
   // quand le client est généré pendant « pnpm install » dans l'image Docker (→ « .ts »).
   importFileExtension = "js"
@@ -34,42 +34,48 @@ enum Locale {
 }
 
 model User {
-  id                  String    @id @default(uuid()) @db.Uuid
+  id                         String    @id @default(uuid()) @db.Uuid
   /// Toujours stocké nettoyé et en minuscules (voir EmailSchema).
-  email               String    @unique
+  email                      String    @unique
   /// Empreinte argon2id du mot de passe, jamais le mot de passe lui-même.
-  passwordHash        String    @map("password_hash")
-  displayName         String    @map("display_name")
-  role                Role      @default(USER)
-  locale              Locale    @default(fr)
+  passwordHash               String    @map("password_hash")
+  displayName                String    @map("display_name")
+  role                       Role      @default(USER)
+  locale                     Locale    @default(fr)
   /// Format +216XXXXXXXX. Réservé à une future connexion par SMS.
-  phone               String?   @unique
+  phone                      String?   @unique
   /// Score de confiance (voir TRUST_RULES dans @buslive/shared), entre -100 et 1000.
-  trustScore          Int       @default(0) @map("trust_score")
+  trustScore                 Int       @default(0) @map("trust_score")
   /// Notification quand mes signalements sont confirmés ou démentis (phase 8).
-  notifyReportOutcome Boolean   @default(true) @map("notify_report_outcome")
+  notifyReportOutcome        Boolean   @default(true) @map("notify_report_outcome")
   /// Compte suspendu par un modérateur : connexion refusée, sessions révoquées.
-  suspendedAt         DateTime? @map("suspended_at") @db.Timestamptz(3)
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  suspendedAt                DateTime? @map("suspended_at") @db.Timestamptz(3)
+  /// Adresse email confirmée (lien reçu par email). NULL = pas encore confirmée :
+  /// le compte garde l'accès, mais ses signalements pèsent moitié moins.
+  emailVerifiedAt            DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  /// Rappel « confirme ton adresse » envoyé (une seule fois, après 3 jours).
+  verificationReminderSentAt DateTime? @map("verification_reminder_sent_at") @db.Timestamptz(3)
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  refreshTokens     RefreshToken[]
-  proposedLines     Line[]
-  proposedStops     Stop[]
-  liveSessions      LiveSession[]
-  reports           Report[]
-  reportVotes       ReportVote[]
-  trustEvents       TrustEvent[]
-  favoriteLines     FavoriteLine[]
-  favoriteStops     FavoriteStop[]
-  alerts            Alert[]
-  pushDevices       PushDevice[]
-  notifications     Notification[]
-  rideOffers        RideOffer[]
-  rideRequests      RideRequest[]
-  rideFlags         RideFlag[]
-  tripShares        TripShare[]
-  moderationActions ModerationAction[]
+  refreshTokens           RefreshToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  proposedLines           Line[]
+  proposedStops           Stop[]
+  liveSessions            LiveSession[]
+  reports                 Report[]
+  reportVotes             ReportVote[]
+  trustEvents             TrustEvent[]
+  favoriteLines           FavoriteLine[]
+  favoriteStops           FavoriteStop[]
+  alerts                  Alert[]
+  pushDevices             PushDevice[]
+  notifications           Notification[]
+  rideOffers              RideOffer[]
+  rideRequests            RideRequest[]
+  rideFlags               RideFlag[]
+  tripShares              TripShare[]
+  moderationActions       ModerationAction[]
 
   @@map("users")
 }
@@ -94,6 +100,21 @@ model RefreshToken {
   @@index([userId])
   @@index([familyId])
   @@map("refresh_tokens")
+}
+
+/// Lien de confirmation de l'adresse email. Seule l'empreinte SHA-256 du jeton
+/// est stockée ; un nouveau lien remplace les précédents.
+model EmailVerificationToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
 }
 
 // ---------------------------------------------------------------------------

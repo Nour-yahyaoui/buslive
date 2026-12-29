@@ -2040,3 +2040,73 @@ traité ensuite.
 - **Tester** : `pnpm --filter @buslive/mobile test` ; à la main, en mode avion,
   ouvrir l'onglet Alertes et l'écran Alternatives (connecté), puis « Réessayer »
   une fois le réseau revenu.
+
+### Point 12 — Confirmation de l'adresse email
+
+- **Fait** :
+  - à l'inscription, un email (fr ou ar, selon la langue du compte) contient un
+    lien de confirmation valable 7 jours. Le jeton (32 octets aléatoires) n'est
+    gardé qu'en empreinte SHA-256 (`email_verification_tokens`) ; un nouvel
+    envoi remplace l'ancien lien. L'inscription ne peut jamais échouer à cause
+    de l'email ;
+  - le lien ouvre une page HTML (`GET /api/v1/auth/verify-email?token=…`, sous
+    `/api` : aucun changement de Caddy) qui confirme l'adresse, ou indique que
+    le lien est expiré ou déjà utilisé. Le jeton est dans la requête, que les
+    journaux n'écrivent pas ;
+  - `POST /api/v1/auth/verify-email/resend` (connecté, 3 par heure) renvoie
+    l'email ; 409 si l'adresse est déjà confirmée, 503 si l'envoi échoue ;
+  - envoi par `EMAIL_SENDER` : `log` (défaut, l'email complet s'affiche dans la
+    console en développement), `brevo` (API HTTP de Brevo, clé
+    `BREVO_API_KEY`, expéditeur `EMAIL_FROM`), `memory` (tests e2e, refusé en
+    production). Les liens utilisent `PUBLIC_URL` (https obligatoire en
+    production avec Brevo) ;
+  - compte non confirmé : il garde l'accès, mais le poids de ses signalements
+    et de ses votes est multiplié par 0,5 (`TRUST_RULES.unverifiedWeightFactor`,
+    dans `voteWeight`). Le poids d'un partage en direct ne change pas ;
+  - tâche quotidienne `UnverifiedAccountsService` : rappel par email à 3 jours,
+    suppression à 30 jours (via `AccountService.eraseUnverified`, mêmes effets
+    qu'une suppression demandée : partages arrêtés, annonces futures
+    annulées). Garde-fous : un compte n'est supprimé que si le rappel est parti
+    au moins 27 jours avant ; rien n'est fait si les emails ne partent pas
+    vraiment (`EMAIL_PROVIDER=log`) ; un modérateur ou un administrateur n'est
+    jamais supprimé ;
+  - les comptes existants sont marqués confirmés par la migration
+    (`email_verified_at = created_at`) ;
+  - mobile : carte « Confirme ton adresse email » dans le Profil (renvoyer
+    l'email, « J'ai confirmé mon adresse » qui recharge le profil), message
+    après l'inscription. Un profil en cache sans le champ compte comme
+    confirmé jusqu'au prochain rafraîchissement ;
+  - admin : « email non confirmé » dans la liste des utilisateurs ;
+  - page de confidentialité (fr/ar) et `docs/SECURITE.md` : Brevo comme
+    sous-traitant, durées (30 jours, lien 7 jours) ; les liens expirés sont
+    purgés par `RetentionService`.
+- **Fichiers** :
+  - shared : `auth.ts` (`EMAIL_VERIFICATION_RULES`,
+    `unverifiedAccountCutoffs`), `trust.ts`, `privacy.ts`, `user.ts`,
+    `admin.ts` et leurs tests ;
+  - API : `prisma/schema.prisma`, migration
+    `20261228120000_email_verification`, `src/email/` (nouveau),
+    `src/email-verification/` (nouveau), `src/account/` (dont
+    `unverified-accounts.service.ts`), `src/auth/auth.service.ts`,
+    `auth.module.ts`, `src/users/users.service.ts`,
+    `src/admin/admin-users.service.ts`, `src/reports/trust.service.ts`,
+    `src/privacy/legal-pages.ts`, `retention.service.ts`,
+    `src/config/env.schema.ts`, `src/main.ts`, `.env.example`, tests unitaires
+    et e2e (`test/auth.e2e-test.ts`, `security.e2e-test.ts`, `utils.ts`,
+    `test-env.cjs`) ;
+  - mobile : `src/components/EmailVerificationCard.tsx` (nouveau),
+    `app/(tabs)/profile.tsx`, `app/auth/register.tsx`, `src/api/me.ts`,
+    `fr.json`, `ar.json`, tests ;
+  - admin : `src/pages/UsersPage.tsx` ; docs : `SECURITE.md`,
+    `ARCHITECTURE.md`.
+- **Tester** :
+  - `pnpm db:up`, puis, dans `apps/api` : `npx prisma migrate deploy`, et
+    `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`
+    (doit afficher « empty migration ») ;
+  - `pnpm test`, puis `pnpm test:e2e` (5 tests de confirmation dans
+    `auth.e2e-test.ts`, la tâche quotidienne dans `security.e2e-test.ts`) ;
+  - à la main : s'inscrire avec `EMAIL_PROVIDER=log`, copier le lien affiché
+    dans la console, l'ouvrir dans un navigateur, puis « J'ai confirmé mon
+    adresse » dans le Profil ;
+  - avant la production : compte Brevo, domaine expéditeur validé,
+    `BREVO_API_KEY`, `EMAIL_FROM`, `PUBLIC_URL`.

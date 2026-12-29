@@ -83,3 +83,22 @@ describe('TrustService.rewardSharing', () => {
     expect(args.where.createdAt.gte.toISOString()).toBe('2026-12-15T23:00:00.000Z');
   });
 });
+
+describe('TrustService.weightOf', () => {
+  const user = { trustScore: 0, emailVerifiedAt: null as Date | null };
+  const prisma = { user: { findUnique: jest.fn(async () => user) } };
+  const service = new TrustService(prisma as never, new LiveEvents());
+
+  it('adresse email non confirmée : le poids est divisé par deux', async () => {
+    user.emailVerifiedAt = null;
+    expect(await service.weightOf('u1')).toEqual({
+      score: 0,
+      weight: TRUST_RULES.unverifiedWeightFactor,
+    });
+  });
+
+  it('adresse confirmée : poids normal', async () => {
+    user.emailVerifiedAt = new Date();
+    expect(await service.weightOf('u1')).toEqual({ score: 0, weight: 1 });
+  });
+});

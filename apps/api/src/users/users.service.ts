@@ -58,6 +58,7 @@ export class UsersService {
       locale: user.locale,
       phone: user.phone,
       notifyReportOutcome: user.notifyReportOutcome,
+      emailVerified: user.emailVerifiedAt !== null,
       createdAt: user.createdAt.toISOString(),
     };
   }

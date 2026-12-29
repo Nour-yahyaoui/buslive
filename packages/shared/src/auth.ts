@@ -77,6 +77,45 @@ export const LoginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof LoginSchema>;
 
+// --- Confirmation de l'adresse email ------------------------------------------------
+
+/**
+ * Un compte non confirmé garde l'accès à tout, mais ses signalements et ses
+ * votes pèsent moitié moins (TRUST_RULES.unverifiedWeightFactor). Sans
+ * confirmation, un rappel part après 3 jours, puis le compte est supprimé
+ * après 30 jours (durée affichée dans la politique de confidentialité).
+ */
+export const EMAIL_VERIFICATION_RULES = {
+  /** Validité d'un lien de confirmation (un nouveau lien remplace l'ancien). */
+  linkValidityDays: 7,
+  /** Rappel par email au compte toujours pas confirmé. */
+  reminderAfterDays: 3,
+  /** Compte jamais confirmé : supprimé. */
+  deleteAfterDays: 30,
+} as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Dates limites du traitement quotidien des comptes non confirmés. La
+ * suppression exige aussi que le rappel soit parti depuis 27 jours : un compte
+ * qui n'a jamais reçu d'email (envoi désactivé, panne) n'est pas supprimé
+ * sans avoir eu le temps de réagir.
+ */
+export function unverifiedAccountCutoffs(now: Date): {
+  remindCreatedBefore: Date;
+  deleteCreatedBefore: Date;
+  deleteRemindedBefore: Date;
+} {
+  const ago = (days: number) => new Date(now.getTime() - days * DAY_MS);
+  const rules = EMAIL_VERIFICATION_RULES;
+  return {
+    remindCreatedBefore: ago(rules.reminderAfterDays),
+    deleteCreatedBefore: ago(rules.deleteAfterDays),
+    deleteRemindedBefore: ago(rules.deleteAfterDays - rules.reminderAfterDays),
+  };
+}
+
 /** Corps de POST /auth/refresh et POST /auth/logout. */
 export const RefreshTokenInputSchema = z.object({
   refreshToken: z.string().min(20).max(200),

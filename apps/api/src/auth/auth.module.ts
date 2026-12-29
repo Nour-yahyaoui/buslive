@@ -5,6 +5,7 @@ import { JwtModule } from '@nestjs/jwt';
 
 import { RateLimitStore } from '../common/rate-limit/rate-limit.store';
 import type { Env } from '../config/env.schema';
+import { EmailVerificationModule } from '../email-verification/email-verification.module';
 import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { WebAuthController } from './web-auth.controller';
@@ -18,6 +19,7 @@ import { RefreshTokenService } from './refresh-token.service';
 @Module({
   imports: [
     UsersModule,
+    EmailVerificationModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => ({

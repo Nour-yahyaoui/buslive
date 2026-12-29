@@ -44,6 +44,12 @@ export const UserProfileSchema = z.object({
    * Valeur par défaut : un profil gardé en cache avant la phase 8 reste lisible.
    */
   notifyReportOutcome: z.boolean().default(true),
+  /**
+   * Adresse email confirmée (lien reçu par email). Valeur par défaut : un profil
+   * gardé en cache avant cette information reste lisible, et passe pour
+   * confirmé jusqu'au prochain rafraîchissement (pas de bandeau à tort).
+   */
+  emailVerified: z.boolean().default(true),
   createdAt: z.iso.datetime(),
 });
 

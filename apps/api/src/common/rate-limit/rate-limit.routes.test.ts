@@ -7,6 +7,7 @@ import { AccountController } from '../../account/account.controller';
 import { AlertsController } from '../../alerts/alerts.controller';
 import { AuthController } from '../../auth/auth.controller';
 import { WebAuthController } from '../../auth/web-auth.controller';
+import { EmailVerificationController } from '../../email-verification/email-verification.controller';
 import { FavoritesController } from '../../favorites/favorites.controller';
 import { LiveController } from '../../live/live.controller';
 import { NotificationsController } from '../../notifications/notifications.controller';
@@ -46,6 +47,10 @@ const ROUTES: LimitedRoute[] = [
   route('POST /auth/register', AuthController, 'register', { by: 'ip' }),
   route('POST /auth/login', AuthController, 'login', { by: 'ip' }),
   route('POST /auth/web/login', WebAuthController, 'login', { by: 'ip' }),
+  route('GET /auth/verify-email', EmailVerificationController, 'page', {
+    by: 'ip',
+    ...perMinute(20),
+  }),
   // Par utilisateur connecté.
   route('POST /live/sessions', LiveController, 'start', perMinute(10)),
   // L'app envoie un lot toutes les 10 s : 30 par minute laisse de la marge
@@ -70,6 +75,11 @@ const ROUTES: LimitedRoute[] = [
   ),
   route('POST /me/notifications/read', NotificationsController, 'markRead', perMinute(30)),
   route('POST /me/notifications/test', NotificationsController, 'test', perMinute(3)),
+  // Un email de confirmation coûte (quota Brevo) : 3 par heure.
+  route('POST /auth/verify-email/resend', EmailVerificationController, 'resend', {
+    max: 3,
+    windowSeconds: 3600,
+  }),
   // Valeurs par défaut du .env (RATE_LIMIT_MAX / RATE_LIMIT_WINDOW_SECONDS : 5 par minute).
   route('DELETE /me', AccountController, 'delete', {}),
   route('POST /stops/proposals', ProposalsController, 'propose', perMinute(5)),

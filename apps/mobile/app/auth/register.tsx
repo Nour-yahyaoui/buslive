@@ -2,7 +2,7 @@ import { RegisterSchema } from '@buslive/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking, Pressable } from 'react-native';
+import { Alert, Linking, Pressable } from 'react-native';
 
 import { ApiError } from '@/api/errors';
 import { publicUrl } from '@/api/publicUrl';
@@ -46,6 +46,11 @@ export default function RegisterScreen() {
     setSubmitting(true);
     try {
       await register(parsed.data);
+      // Un lien de confirmation vient de partir (voir Profil pour le renvoyer).
+      Alert.alert(
+        t('verification.sentTitle'),
+        t('verification.sentMessage', { email: parsed.data.email }),
+      );
       router.back();
     } catch (error) {
       if (error instanceof ApiError && error.issues.length > 0) {

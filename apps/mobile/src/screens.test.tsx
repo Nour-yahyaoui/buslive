@@ -319,6 +319,23 @@ describe('Inscription', () => {
     await fireEvent.press(screen.getByRole('link', { name: 'Politique de confidentialité' }));
     expect(openURL).toHaveBeenCalledWith('http://api.test/legal/privacy?lang=fr');
   });
+
+  it('après l’inscription : prévient qu’un lien de confirmation est parti par email', async () => {
+    mockAuth.register.mockResolvedValue(undefined);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderScreen(<RegisterScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Nom affiché'), 'Passager');
+    await fireEvent.changeText(screen.getByLabelText('Adresse email'), 'passager@example.tn');
+    await fireEvent.changeText(screen.getByLabelText('Mot de passe'), 'un-mot-de-passe-solide');
+    await fireEvent.press(screen.getByRole('button', { name: 'Créer mon compte' }));
+
+    await waitFor(() => expect(router.back).toHaveBeenCalledTimes(1));
+    expect(alert).toHaveBeenCalledWith(
+      'Vérifie tes emails',
+      expect.stringContaining('passager@example.tn'),
+    );
+  });
 });
 
 describe('Proposer un arrêt', () => {
