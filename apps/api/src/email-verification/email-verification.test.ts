@@ -1,5 +1,5 @@
 // En mode ESM, « jest » s'importe explicitement (voir jest.base.cjs).
-import { EMAIL_VERIFICATION_RULES } from '@buslive/shared';
+import { EMAIL_VERIFICATION_RULES, formatTunisDate } from '@buslive/shared';
 import { jest } from '@jest/globals';
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 
@@ -13,31 +13,36 @@ const now = new Date('2026-12-28T10:00:00.000Z');
 
 describe('verificationEmail', () => {
   const link = 'https://buslive.tn/api/v1/auth/verify-email?token=abc';
+  const deletionFrom = new Date('2027-01-27T10:00:00.000Z');
 
   it('français : lien, validité, conséquences, et nom échappé dans le HTML', () => {
     const email = verificationEmail('fr', {
       displayName: 'Ines <b>',
       link,
-      reminder: false,
-      deletion: true,
+      kind: 'WELCOME',
+      deletionFrom,
     });
     expect(email.subject).toMatch(/Confirme ton adresse/);
     expect(email.text).toContain(link);
     expect(email.text).toContain(`${EMAIL_VERIFICATION_RULES.linkValidityDays} jours`);
-    expect(email.text).toContain(`${EMAIL_VERIFICATION_RULES.deleteAfterDays} jours`);
     expect(email.html).toContain(`href="${link}"`);
     expect(email.html).toContain('Ines &lt;b&gt;');
     expect(email.html).not.toContain('<b>');
   });
 
-  it('rappel : objet différent', () => {
-    expect(
-      verificationEmail('fr', { displayName: 'A', link, reminder: true, deletion: false }).subject,
-    ).toMatch(/^Rappel/);
+  it('rappel et annonce de la suppression : objets différents', () => {
+    const input = { displayName: 'A', link, deletionFrom };
+    expect(verificationEmail('fr', { ...input, kind: 'REMINDER' }).subject).toMatch(/^Rappel/);
+    expect(verificationEmail('fr', { ...input, kind: 'DELETION_NOTICE' }).subject).toMatch(
+      /ton compte sera supprimé/,
+    );
+    expect(verificationEmail('ar', { ...input, kind: 'DELETION_NOTICE' }).subject).toContain(
+      'سيُحذف حسابك',
+    );
   });
 
-  it('suppression automatique désactivée : aucune suppression annoncée (fr et ar)', () => {
-    const input = { displayName: 'A', link, reminder: true, deletion: false };
+  it('aucune suppression prévue : aucune suppression annoncée (fr et ar)', () => {
+    const input = { displayName: 'A', link, kind: 'REMINDER', deletionFrom: null } as const;
     const fr = verificationEmail('fr', input);
     expect(fr.text).not.toContain('supprimé');
     expect(fr.text).toContain('tes signalements comptent moins');
@@ -45,20 +50,20 @@ describe('verificationEmail', () => {
     expect(verificationEmail('ar', input).text).not.toContain('حذف');
   });
 
-  it('suppression automatique activée : suppression annoncée à 30 jours (fr et ar)', () => {
-    const input = { displayName: 'A', link, reminder: true, deletion: true };
+  it('suppression prévue : la date (heure de Tunis) est annoncée (fr et ar)', () => {
+    const input = { displayName: 'A', link, kind: 'REMINDER', deletionFrom } as const;
     expect(verificationEmail('fr', input).text).toContain(
-      `supprimé ${EMAIL_VERIFICATION_RULES.deleteAfterDays} jours après sa création`,
+      'ton compte sera supprimé à partir du 27/01/2027',
     );
-    expect(verificationEmail('ar', input).text).toContain('يُحذف حسابك');
+    expect(verificationEmail('ar', input).text).toContain('سيُحذف حسابك ابتداءً من 27/01/2027');
   });
 
   it('arabe : texte de droite à gauche', () => {
     const email = verificationEmail('ar', {
       displayName: 'إيناس',
       link,
-      reminder: false,
-      deletion: false,
+      kind: 'WELCOME',
+      deletionFrom: null,
     });
     expect(email.subject).toContain('أكّد');
     expect(email.text).toContain(link);
@@ -82,7 +87,11 @@ type UserRow = {
   email: string;
   displayName: string;
   locale: 'fr' | 'ar';
+  role: 'USER' | 'MODERATOR' | 'ADMIN';
+  createdAt: Date;
   emailVerifiedAt: Date | null;
+  verificationReminderSentAt: Date | null;
+  deletionNoticeSentAt: Date | null;
 };
 
 describe('EmailVerificationService', () => {
@@ -91,12 +100,17 @@ describe('EmailVerificationService', () => {
   let sender: MemoryEmailSender;
   let service: EmailVerificationService;
 
-  const user = (): UserRow => ({
+  const user = (overrides: Partial<UserRow> = {}): UserRow => ({
     id: 'u1',
     email: 'passager@example.tn',
     displayName: 'Passager',
     locale: 'fr',
+    role: 'USER',
+    createdAt: now,
     emailVerifiedAt: null,
+    verificationReminderSentAt: null,
+    deletionNoticeSentAt: null,
+    ...overrides,
   });
 
   const prisma = {
@@ -120,11 +134,14 @@ describe('EmailVerificationService', () => {
         async ({ where }: { where: { id: string } }) =>
           users.find((u) => u.id === where.id) ?? null,
       ),
+      // Mise à jour conditionnelle : chaque critère est une égalité (id, champ encore NULL).
       updateMany: jest.fn(
-        async ({ where, data }: { where: { id: string }; data: { emailVerifiedAt: Date } }) => {
-          const row = users.find((u) => u.id === where.id && u.emailVerifiedAt === null);
-          if (row) row.emailVerifiedAt = data.emailVerifiedAt;
-          return { count: row ? 1 : 0 };
+        async ({ where, data }: { where: Partial<UserRow>; data: Partial<UserRow> }) => {
+          const matches = (row: UserRow) =>
+            Object.entries(where).every(([key, value]) => row[key as keyof UserRow] === value);
+          const rows = users.filter(matches);
+          for (const row of rows) Object.assign(row, data);
+          return { count: rows.length };
         },
       ),
     },
@@ -166,14 +183,64 @@ describe('EmailVerificationService', () => {
     ]);
   });
 
-  it('l’email annonce la suppression seulement si DELETE_UNVERIFIED_ACCOUNTS est activée', async () => {
+  /** Service avec DELETE_UNVERIFIED_ACCOUNTS=true. */
+  const withDeletion = (emailSender: { delivers: boolean } = sender) => {
+    deletionEnabled = true;
+    return new EmailVerificationService(prisma as never, emailSender as never, config as never);
+  };
+  const inDays = (days: number) => new Date(now.getTime() + days * DAY);
+
+  it('suppression désactivée : l’email ne l’annonce pas, rien n’est noté', async () => {
     await service.send(user(), 'REMINDER', now);
     expect(sender.sent.at(-1)?.text).not.toContain('supprimé');
+    expect(users[0]?.deletionNoticeSentAt).toBeNull();
+  });
 
-    deletionEnabled = true;
-    const withDeletion = new EmailVerificationService(prisma as never, sender, config as never);
-    await withDeletion.send(user(), 'REMINDER', now);
-    expect(sender.sent.at(-1)?.text).toContain('ton compte sera supprimé');
+  it('suppression activée : l’email annonce la date, et l’annonce est notée une seule fois', async () => {
+    const deletion = withDeletion();
+    await deletion.send(users[0]!, 'WELCOME', now);
+    expect(sender.sent.at(-1)?.text).toContain(
+      `supprimé à partir du ${formatTunisDate(inDays(EMAIL_VERIFICATION_RULES.deleteAfterDays))}`,
+    );
+    expect(users[0]?.deletionNoticeSentAt).toEqual(now);
+
+    // Le rappel, 3 jours plus tard, garde la première annonce (la date ne recule pas).
+    await deletion.send({ ...users[0]! }, 'REMINDER', inDays(3));
+    expect(sender.sent.at(-1)?.text).toContain(`à partir du ${formatTunisDate(inDays(30))}`);
+    expect(users[0]?.deletionNoticeSentAt).toEqual(now);
+  });
+
+  it('ancien compte relancé sans annonce : supprimé au plus tôt 27 jours après l’annonce', async () => {
+    users = [
+      user({
+        createdAt: new Date(now.getTime() - 200 * DAY),
+        verificationReminderSentAt: new Date(now.getTime() - 197 * DAY),
+      }),
+    ];
+    await withDeletion().send({ ...users[0]! }, 'DELETION_NOTICE', now);
+
+    expect(sender.sent.at(-1)?.subject).toMatch(/ton compte sera supprimé/);
+    expect(sender.sent.at(-1)?.text).toContain(`à partir du ${formatTunisDate(inDays(27))}`);
+    expect(users[0]?.deletionNoticeSentAt).toEqual(now);
+  });
+
+  it('jamais d’annonce pour un modérateur, ni quand l’email ne part pas vraiment (console)', async () => {
+    users = [user({ role: 'MODERATOR' })];
+    await withDeletion().send(users[0]!, 'REMINDER', now);
+    expect(sender.sent.at(-1)?.text).not.toContain('supprimé');
+    expect(users[0]?.deletionNoticeSentAt).toBeNull();
+
+    users = [user()];
+    const consoleSender = { delivers: false, send: jest.fn(async () => undefined) };
+    await withDeletion(consoleSender).send(users[0]!, 'REMINDER', now);
+    expect(JSON.stringify(consoleSender.send.mock.calls)).not.toContain('supprimé');
+    expect(users[0]?.deletionNoticeSentAt).toBeNull();
+  });
+
+  it('un email qui n’est pas parti ne compte pas comme annonce', async () => {
+    sender.failing = true;
+    await expect(withDeletion().send(users[0]!, 'REMINDER', now)).rejects.toThrow();
+    expect(users[0]?.deletionNoticeSentAt).toBeNull();
   });
 
   it('un nouveau lien remplace l’ancien', async () => {

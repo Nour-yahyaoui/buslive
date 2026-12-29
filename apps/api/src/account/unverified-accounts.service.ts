@@ -3,7 +3,10 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.schema';
-import { EmailVerificationService } from '../email-verification/email-verification.service';
+import {
+  EmailVerificationService,
+  VERIFIABLE_USER_SELECT,
+} from '../email-verification/email-verification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountService } from './account.service';
 
@@ -15,6 +18,8 @@ const BATCH = 200;
 
 export interface UnverifiedAccountsReport {
   reminded: number;
+  /** Comptes déjà relancés qui viennent de recevoir l'email annonçant la suppression. */
+  notified: number;
   deleted: number;
   /** true : emails désactivés (EMAIL_PROVIDER=log), rien n'a été fait. */
   skipped: boolean;
@@ -23,11 +28,16 @@ export interface UnverifiedAccountsReport {
 /**
  * Comptes dont l'adresse email n'est pas confirmée (EMAIL_VERIFICATION_RULES) :
  * - après 3 jours : un rappel, une seule fois ;
- * - après 30 jours (et 27 jours après le rappel), SEULEMENT si
- *   DELETE_UNVERIFIED_ACCOUNTS=true (désactivée par défaut) : suppression du
- *   compte, comme une suppression demandée (signalements gardés sans auteur).
- * Les modérateurs et administrateurs ne sont jamais supprimés ici. Sans envoi
- * réel d'emails, personne ne peut confirmer : rien n'est fait.
+ * - SEULEMENT si DELETE_UNVERIFIED_ACCOUNTS=true (désactivée par défaut) :
+ *   suppression du compte après 30 jours, comme une suppression demandée
+ *   (signalements gardés sans auteur), si le rappel ET un email annonçant la
+ *   suppression (avec sa date) sont partis depuis 27 jours. Les emails
+ *   d'inscription et de rappel l'annoncent ; un compte relancé quand elle était
+ *   désactivée reçoit d'abord cette annonce (DELETION_NOTICE).
+ * Tant qu'elle est désactivée, les annonces passées sont retirées : si elle est
+ * réactivée, chacun est prévenu à nouveau. Les modérateurs et administrateurs
+ * ne sont jamais supprimés ici. Sans envoi réel d'emails, personne ne peut
+ * confirmer : rien n'est fait.
  */
 @Injectable()
 export class UnverifiedAccountsService implements OnModuleInit, OnModuleDestroy {
@@ -63,7 +73,7 @@ export class UnverifiedAccountsService implements OnModuleInit, OnModuleDestroy 
       this.logger.warn(
         'Emails désactivés (EMAIL_PROVIDER=log) : ni rappel ni suppression des comptes non confirmés.',
       );
-      return { reminded: 0, deleted: 0, skipped: true };
+      return { reminded: 0, notified: 0, deleted: 0, skipped: true };
     }
     const cutoffs = unverifiedAccountCutoffs(now);
 
@@ -73,7 +83,7 @@ export class UnverifiedAccountsService implements OnModuleInit, OnModuleDestroy 
         verificationReminderSentAt: null,
         createdAt: { lt: cutoffs.remindCreatedBefore },
       },
-      select: { id: true, email: true, displayName: true, locale: true },
+      select: VERIFIABLE_USER_SELECT,
       orderBy: { createdAt: 'asc' },
       take: BATCH,
     });
@@ -93,9 +103,39 @@ export class UnverifiedAccountsService implements OnModuleInit, OnModuleDestroy 
     }
 
     if (!this.deletionEnabled) {
-      const report = { reminded, deleted: 0, skipped: false };
+      // Une annonce faite avant la désactivation ne compte plus : à la
+      // réactivation, le compte sera prévenu à nouveau, avec une nouvelle date.
+      await this.prisma.user.updateMany({
+        where: { emailVerifiedAt: null, deletionNoticeSentAt: { not: null } },
+        data: { deletionNoticeSentAt: null },
+      });
+      const report = { reminded, notified: 0, deleted: 0, skipped: false };
       this.logger.log({ message: 'comptes non confirmés (suppression désactivée)', ...report });
       return report;
+    }
+
+    // Comptes relancés sans annonce de la suppression (elle était désactivée,
+    // ou l'annonce a échoué) : ils sont prévenus, avec la date, avant tout.
+    const toNotify = await this.prisma.user.findMany({
+      where: {
+        emailVerifiedAt: null,
+        role: 'USER',
+        deletionNoticeSentAt: null,
+        verificationReminderSentAt: { not: null },
+      },
+      select: VERIFIABLE_USER_SELECT,
+      orderBy: { createdAt: 'asc' },
+      take: BATCH,
+    });
+    let notified = 0;
+    for (const user of toNotify) {
+      try {
+        // L'envoi note lui-même l'annonce (deletionNoticeSentAt).
+        await this.verification.send(user, 'DELETION_NOTICE', now);
+        notified++;
+      } catch (error) {
+        this.logger.warn(`Annonce non envoyée (compte ${user.id}) : ${(error as Error).message}`);
+      }
     }
 
     const toDelete = await this.prisma.user.findMany({
@@ -104,6 +144,8 @@ export class UnverifiedAccountsService implements OnModuleInit, OnModuleDestroy 
         role: 'USER',
         createdAt: { lt: cutoffs.deleteCreatedBefore },
         verificationReminderSentAt: { lt: cutoffs.deleteRemindedBefore },
+        // NULL ne passe jamais ce filtre : sans annonce, pas de suppression.
+        deletionNoticeSentAt: { lt: cutoffs.deleteNoticeSentBefore },
       },
       select: { id: true },
       orderBy: { createdAt: 'asc' },
@@ -118,7 +160,7 @@ export class UnverifiedAccountsService implements OnModuleInit, OnModuleDestroy 
       }
     }
 
-    const report = { reminded, deleted, skipped: false };
+    const report = { reminded, notified, deleted, skipped: false };
     this.logger.log({ message: 'comptes non confirmés', ...report });
     return report;
   }

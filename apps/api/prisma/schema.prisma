@@ -55,6 +55,9 @@ model User {
   emailVerifiedAt            DateTime? @map("email_verified_at") @db.Timestamptz(3)
   /// Rappel « confirme ton adresse » envoyé (une seule fois, après 3 jours).
   verificationReminderSentAt DateTime? @map("verification_reminder_sent_at") @db.Timestamptz(3)
+  /// Email annonçant la suppression (avec sa date) envoyé : la suppression automatique
+  /// exige qu'il soit parti depuis 27 jours. Remis à NULL tant qu'elle est désactivée.
+  deletionNoticeSentAt       DateTime? @map("deletion_notice_sent_at") @db.Timestamptz(3)
   createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 

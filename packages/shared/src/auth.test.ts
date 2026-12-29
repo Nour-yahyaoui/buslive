@@ -5,6 +5,7 @@ import {
   RegisterSchema,
   REPLACEMENT_CHARACTER,
   unverifiedAccountCutoffs,
+  unverifiedDeletionFrom,
 } from './auth';
 import { RETENTION_RULES } from './privacy';
 
@@ -63,9 +64,41 @@ describe('unverifiedAccountCutoffs', () => {
     expect(now.getTime() - cutoffs.remindCreatedBefore.getTime()).toBe(3 * DAY);
     expect(now.getTime() - cutoffs.deleteCreatedBefore.getTime()).toBe(30 * DAY);
     expect(now.getTime() - cutoffs.deleteRemindedBefore.getTime()).toBe(27 * DAY);
+    // L'email qui annonce la suppression doit lui aussi être parti depuis 27 jours.
+    expect(now.getTime() - cutoffs.deleteNoticeSentBefore.getTime()).toBe(27 * DAY);
   });
 
   it('la politique de confidentialité affiche la même durée', () => {
     expect(RETENTION_RULES.unverifiedAccountDays).toBe(EMAIL_VERIFICATION_RULES.deleteAfterDays);
+  });
+});
+
+describe('unverifiedDeletionFrom', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = new Date('2026-12-28T10:00:00.000Z');
+  const ago = (days: number) => new Date(now.getTime() - days * DAY);
+  const inDays = (days: number) => new Date(now.getTime() + days * DAY);
+
+  it('compte qui vient d’être créé et prévenu : 30 jours après sa création', () => {
+    const account = { createdAt: now, verificationReminderSentAt: null, deletionNoticeSentAt: now };
+    expect(unverifiedDeletionFrom(account, now)).toEqual(inDays(30));
+  });
+
+  it('ancien compte relancé sans annonce de la suppression : 27 jours après l’annonce', () => {
+    const old = { createdAt: ago(200), verificationReminderSentAt: ago(197) };
+    // Annonce pas encore partie : elle partira au plus tôt maintenant.
+    expect(unverifiedDeletionFrom({ ...old, deletionNoticeSentAt: null }, now)).toEqual(inDays(27));
+    expect(unverifiedDeletionFrom({ ...old, deletionNoticeSentAt: ago(10) }, now)).toEqual(
+      inDays(17),
+    );
+  });
+
+  it('rappel parti en retard : 27 jours après le rappel', () => {
+    const account = {
+      createdAt: ago(20),
+      verificationReminderSentAt: ago(1),
+      deletionNoticeSentAt: ago(20),
+    };
+    expect(unverifiedDeletionFrom(account, now)).toEqual(inDays(26));
   });
 });

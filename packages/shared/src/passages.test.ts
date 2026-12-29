@@ -1,4 +1,4 @@
-import { addDays, minutesUntil, tunisClock } from './clock';
+import { addDays, formatTunisDate, minutesUntil, tunisClock } from './clock';
 import { upcomingPassages } from './passages';
 import { type CalendarRule, minutesToTime, timeToMinutes } from './schedule';
 
@@ -49,6 +49,14 @@ describe('tunisClock', () => {
       isoDate: '2026-10-20',
       minutes: at('00:30'),
     });
+  });
+});
+
+describe('formatTunisDate', () => {
+  it('date du jour à Tunis, en JJ/MM/AAAA (chiffres latins dans les deux langues)', () => {
+    expect(formatTunisDate(new Date('2027-01-27T10:00:00Z'))).toBe('27/01/2027');
+    // 23:30 UTC = 00:30 le lendemain à Tunis.
+    expect(formatTunisDate(new Date('2026-12-31T23:30:00Z'))).toBe('01/01/2027');
   });
 });
 

@@ -1,4 +1,9 @@
-import type { Locale, UpdateProfileInput, UserProfile } from '@buslive/shared';
+import {
+  type Locale,
+  unverifiedDeletionFrom,
+  type UpdateProfileInput,
+  type UserProfile,
+} from '@buslive/shared';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
@@ -59,7 +64,7 @@ export class UsersService {
    * Profil renvoyé au client : on choisit explicitement les champs, pour ne
    * jamais exposer passwordHash par accident.
    */
-  toProfile(user: User): UserProfile {
+  toProfile(user: User, now = new Date()): UserProfile {
     return {
       id: user.id,
       email: user.email,
@@ -69,9 +74,15 @@ export class UsersService {
       phone: user.phone,
       notifyReportOutcome: user.notifyReportOutcome,
       emailVerified: user.emailVerifiedAt !== null,
-      // Comme UnverifiedAccountsService : jamais un modérateur ni un administrateur.
-      deletedIfUnverified:
-        this.deletionEnabled && user.emailVerifiedAt === null && user.role === 'USER',
+      // Comme UnverifiedAccountsService : jamais un modérateur ni un administrateur,
+      // et une date seulement une fois la suppression annoncée par email.
+      deletionFrom:
+        this.deletionEnabled &&
+        user.emailVerifiedAt === null &&
+        user.role === 'USER' &&
+        user.deletionNoticeSentAt !== null
+          ? unverifiedDeletionFrom(user, now).toISOString()
+          : null,
       createdAt: user.createdAt.toISOString(),
     };
   }

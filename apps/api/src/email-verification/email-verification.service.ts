@@ -1,6 +1,11 @@
 import { randomBytes } from 'node:crypto';
 
-import { EMAIL_VERIFICATION_RULES, type Locale } from '@buslive/shared';
+import {
+  EMAIL_VERIFICATION_RULES,
+  type Locale,
+  type Role,
+  unverifiedDeletionFrom,
+} from '@buslive/shared';
 import {
   ConflictException,
   Inject,
@@ -15,7 +20,7 @@ import { hashToken } from '../auth/refresh-token.service';
 import type { Env } from '../config/env.schema';
 import { EMAIL_SENDER, type EmailSender } from '../email/email-sender';
 import { PrismaService } from '../prisma/prisma.service';
-import { verificationEmail } from './verification-content';
+import { type VerificationEmailKind, verificationEmail } from './verification-content';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** randomBytes(32) en base64url : 43 caractères. */
@@ -29,7 +34,23 @@ export interface VerifiableUser {
   email: string;
   displayName: string;
   locale: Locale;
+  role: Role;
+  createdAt: Date;
+  verificationReminderSentAt: Date | null;
+  deletionNoticeSentAt: Date | null;
 }
+
+/** Champs à lire pour envoyer un email de confirmation (select Prisma). */
+export const VERIFIABLE_USER_SELECT = {
+  id: true,
+  email: true,
+  displayName: true,
+  locale: true,
+  role: true,
+  createdAt: true,
+  verificationReminderSentAt: true,
+  deletionNoticeSentAt: true,
+} as const;
 
 export interface VerificationResult {
   outcome: 'VERIFIED' | 'INVALID';
@@ -63,8 +84,27 @@ export class EmailVerificationService {
     return this.sender.delivers;
   }
 
-  /** Crée un nouveau lien (les anciens ne servent plus) et l'envoie. Lève une erreur si l'envoi échoue. */
-  async send(user: VerifiableUser, kind: 'WELCOME' | 'REMINDER', now = new Date()): Promise<void> {
+  /**
+   * Crée un nouveau lien (les anciens ne servent plus) et l'envoie. Lève une
+   * erreur si l'envoi échoue. Si la suppression automatique s'applique à ce
+   * compte, l'email en donne la date, et la première annonce partie est notée
+   * (deletionNoticeSentAt) : la suppression n'a lieu que 27 jours après.
+   */
+  async send(user: VerifiableUser, kind: VerificationEmailKind, now = new Date()): Promise<void> {
+    // Comme UnverifiedAccountsService : jamais un modérateur ni un administrateur,
+    // et rien sans envoi réel (EMAIL_PROVIDER=log : personne n'est prévenu).
+    const announce = this.deletionEnabled && user.role === 'USER' && this.sender.delivers;
+    const deletionFrom = announce
+      ? unverifiedDeletionFrom(
+          {
+            createdAt: user.createdAt,
+            // Le rappel part maintenant (noté par la tâche quotidienne juste après).
+            verificationReminderSentAt: kind === 'REMINDER' ? now : user.verificationReminderSentAt,
+            deletionNoticeSentAt: user.deletionNoticeSentAt,
+          },
+          now,
+        )
+      : null;
     const token = randomBytes(32).toString('base64url');
     await this.prisma.$transaction([
       this.prisma.emailVerificationToken.deleteMany({ where: { userId: user.id } }),
@@ -82,10 +122,18 @@ export class EmailVerificationService {
       ...verificationEmail(user.locale, {
         displayName: user.displayName,
         link,
-        reminder: kind === 'REMINDER',
-        deletion: this.deletionEnabled,
+        kind,
+        deletionFrom,
       }),
     });
+    if (announce) {
+      // Noté APRÈS l'envoi, une seule fois : une annonce plus récente ne
+      // repousse pas la date déjà donnée.
+      await this.prisma.user.updateMany({
+        where: { id: user.id, deletionNoticeSentAt: null },
+        data: { deletionNoticeSentAt: now },
+      });
+    }
   }
 
   /**
@@ -105,7 +153,10 @@ export class EmailVerificationService {
 
   /** « Renvoyer l'email » (Profil). */
   async resend(userId: string): Promise<void> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { ...VERIFIABLE_USER_SELECT, emailVerifiedAt: true },
+    });
     if (!user) throw new NotFoundException('Compte introuvable.');
     if (user.emailVerifiedAt) throw new ConflictException('Ton adresse email est déjà confirmée.');
     try {

@@ -1,4 +1,9 @@
-import { arabicCount, EMAIL_VERIFICATION_RULES, type Locale } from '@buslive/shared';
+import {
+  arabicCount,
+  EMAIL_VERIFICATION_RULES,
+  formatTunisDate,
+  type Locale,
+} from '@buslive/shared';
 
 import type { EmailMessage } from '../email/email-sender';
 import { escapeHtml, pageLayout } from '../privacy/legal-pages';
@@ -13,22 +18,30 @@ const R = EMAIL_VERIFICATION_RULES;
 const arabicDays = (n: number) =>
   arabicCount(n, { one: 'يوم واحد', two: 'يومين', few: 'أيام', many: 'يومًا' });
 
+/**
+ * WELCOME : inscription ou « Renvoyer l'email » ; REMINDER : rappel à 3 jours ;
+ * DELETION_NOTICE : annonce de la suppression à un compte relancé quand elle
+ * était désactivée (son rappel n'en parlait pas).
+ */
+export type VerificationEmailKind = 'WELCOME' | 'REMINDER' | 'DELETION_NOTICE';
+
 interface EmailInput {
   displayName: string;
   /** Lien de confirmation (adresse publique + jeton). */
   link: string;
-  /** Rappel (après 3 jours) plutôt que premier email. */
-  reminder: boolean;
-  /** Suppression automatique activée (DELETE_UNVERIFIED_ACCOUNTS) : elle est annoncée. */
-  deletion: boolean;
+  kind: VerificationEmailKind;
+  /** Suppression prévue à partir de cette date (annoncée), ou null : aucune suppression. */
+  deletionFrom: Date | null;
 }
 
 /** Contenu de l'email de confirmation, dans la langue du compte. */
 export function verificationEmail(
   locale: Locale,
-  { displayName, link, reminder, deletion }: EmailInput,
+  { displayName, link, kind, deletionFrom }: EmailInput,
 ): Omit<EmailMessage, 'to'> {
   const ar = locale === 'ar';
+  const reminder = kind !== 'WELCOME';
+  const date = deletionFrom ? formatTunisDate(deletionFrom) : null;
   const paragraphs = ar
     ? [
         `مرحبًا ${displayName}،`,
@@ -36,10 +49,10 @@ export function verificationEmail(
           ? `بريدك الإلكتروني غير مؤكَّد بعد. افتح هذا الرابط لتأكيده (صالح لمدة ${arabicDays(R.linkValidityDays)}):`
           : `أكّد بريدك الإلكتروني بفتح هذا الرابط (صالح لمدة ${arabicDays(R.linkValidityDays)}):`,
         link,
-        deletion
-          ? `ما دام بريدك غير مؤكَّد، تُحتسب بلاغاتك بوزن أقلّ. دون تأكيد، يُحذف حسابك بعد ${arabicDays(R.deleteAfterDays)} من إنشائه.`
+        date
+          ? `ما دام بريدك غير مؤكَّد، تُحتسب بلاغاتك بوزن أقلّ. دون تأكيد، سيُحذف حسابك ابتداءً من ${date}.`
           : 'ما دام بريدك غير مؤكَّد، تُحتسب بلاغاتك بوزن أقلّ.',
-        deletion
+        date
           ? 'لم تُنشئ حسابًا في BusLive؟ تجاهل هذه الرسالة: سيُحذف الحساب تلقائيًا.'
           : 'لم تُنشئ حسابًا في BusLive؟ تجاهل هذه الرسالة.',
       ]
@@ -49,16 +62,25 @@ export function verificationEmail(
           ? `Ton adresse email n’est pas encore confirmée. Ouvre ce lien pour la confirmer (valable ${R.linkValidityDays} jours) :`
           : `Confirme ton adresse email en ouvrant ce lien (valable ${R.linkValidityDays} jours) :`,
         link,
-        deletion
-          ? `Tant qu’elle n’est pas confirmée, tes signalements comptent moins. Sans confirmation, ton compte sera supprimé ${R.deleteAfterDays} jours après sa création.`
+        date
+          ? `Tant qu’elle n’est pas confirmée, tes signalements comptent moins. Sans confirmation, ton compte sera supprimé à partir du ${date}.`
           : 'Tant qu’elle n’est pas confirmée, tes signalements comptent moins.',
-        deletion
+        date
           ? 'Tu n’as pas créé de compte BusLive ? Ignore cet email : le compte sera supprimé automatiquement.'
           : 'Tu n’as pas créé de compte BusLive ? Ignore cet email.',
       ];
-  const subject = ar
-    ? `${reminder ? 'تذكير: ' : ''}أكّد بريدك الإلكتروني – BusLive`
-    : `${reminder ? 'Rappel : c' : 'C'}onfirme ton adresse email – BusLive`;
+  const subjects = ar
+    ? {
+        WELCOME: 'أكّد بريدك الإلكتروني – BusLive',
+        REMINDER: 'تذكير: أكّد بريدك الإلكتروني – BusLive',
+        DELETION_NOTICE: 'دون تأكيد، سيُحذف حسابك – BusLive',
+      }
+    : {
+        WELCOME: 'Confirme ton adresse email – BusLive',
+        REMINDER: 'Rappel : confirme ton adresse email – BusLive',
+        DELETION_NOTICE: 'Sans confirmation, ton compte sera supprimé – BusLive',
+      };
+  const subject = subjects[kind];
 
   const html = paragraphs
     .map((paragraph) =>

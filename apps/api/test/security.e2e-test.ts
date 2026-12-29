@@ -1,6 +1,7 @@
 // Sécurité et vie privée : contrôle d'accès de TOUTES les routes, limites,
 // en-têtes, suppression de compte, durées de conservation, pages légales.
-import type { LocalityOption } from '@buslive/shared';
+import { formatTunisDate, type LocalityOption } from '@buslive/shared';
+import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
 
@@ -283,10 +284,11 @@ describe('Sécurité et vie privée (e2e)', () => {
   });
 
   describe('comptes dont l’adresse email n’est pas confirmée', () => {
-    it('rappel après 3 jours ; suppression après 30 seulement si DELETE_UNVERIFIED_ACCOUNTS est activée', async () => {
+    it('rappel après 3 jours ; suppression seulement si activée, et 27 jours après un email qui l’annonce', async () => {
       const DAY = 24 * 60 * 60 * 1000;
       const now = new Date();
       const ago = (days: number) => new Date(now.getTime() - days * DAY);
+      const inDays = (days: number) => new Date(now.getTime() + days * DAY);
       const emails = testApp.app.get<MemoryEmailSender>(EMAIL_SENDER);
       const set = (email: string, data: object) =>
         testApp.prisma.user.update({ where: { email }, data });
@@ -302,11 +304,12 @@ describe('Sécurité et vie privée (e2e)', () => {
       }
       await registerUser(testApp, 'nc-confirme@example.tn');
       await set('nc-relance@example.tn', { createdAt: ago(4) });
+      // Suppression restée désactivée plusieurs mois : relancé il y a longtemps,
+      // par un rappel qui ne parlait pas de suppression.
       await set('nc-ancien@example.tn', {
-        createdAt: ago(31),
-        verificationReminderSentAt: ago(28),
+        createdAt: ago(200),
+        verificationReminderSentAt: ago(197),
       });
-      // Créé il y a 35 jours, mais rappel parti il y a 10 jours seulement (règle des 27 jours).
       await set('nc-rappel-tardif@example.tn', {
         createdAt: ago(35),
         verificationReminderSentAt: ago(10),
@@ -316,9 +319,6 @@ describe('Sécurité et vie privée (e2e)', () => {
         createdAt: ago(40),
         verificationReminderSentAt: ago(37),
         role: 'MODERATOR',
-      });
-      const ancien = await testApp.prisma.user.findUniqueOrThrow({
-        where: { email: 'nc-ancien@example.tn' },
       });
       emails.clear();
 
@@ -330,37 +330,86 @@ describe('Sécurité et vie privée (e2e)', () => {
             orderBy: { email: 'asc' },
           })
         ).map((user) => user.email);
-
-      // 1. Configuration par défaut (DELETE_UNVERIFIED_ACCOUNTS absente) : le rappel
-      //    part, mais aucun compte n'est supprimé, même ancien.
-      const job = testApp.app.get(UnverifiedAccountsService);
-      expect(await job.run(now)).toEqual({ reminded: 1, deleted: 0, skipped: false });
-      expect(emails.sent.map((email) => email.to)).toEqual(['nc-relance@example.tn']);
-      expect(emails.sent[0]?.subject).toMatch(/^Rappel/);
-      // Suppression désactivée : l'email n'en parle pas.
-      expect(emails.sent[0]?.text).not.toContain('supprimé');
-      expect(await remaining()).toHaveLength(6);
-
-      // 2. Suppression activée (DELETE_UNVERIFIED_ACCOUNTS=true) : seul le compte de
-      //    plus de 30 jours dont le rappel est parti depuis au moins 27 jours disparaît.
-      const jobWithDeletion = new UnverifiedAccountsService(
-        testApp.prisma,
-        testApp.app.get(EmailVerificationService),
-        testApp.app.get(AccountService),
-        { get: () => true } as never,
-      );
-      expect(await jobWithDeletion.run(now)).toEqual({ reminded: 0, deleted: 1, skipped: false });
-      expect(await testApp.prisma.user.findUnique({ where: { id: ancien.id } })).toBeNull();
-      expect(await remaining()).toEqual([
+      const everyone = [
+        'nc-ancien@example.tn',
         'nc-confirme@example.tn',
         'nc-moderateur@example.tn',
         'nc-rappel-tardif@example.tn',
         'nc-recent@example.tn',
         'nc-relance@example.tn',
-      ]);
+      ];
 
-      // Le lendemain : le rappel n'est pas renvoyé.
-      expect(await job.run(new Date(now.getTime() + DAY))).toMatchObject({ reminded: 0 });
+      // 1. Configuration par défaut (DELETE_UNVERIFIED_ACCOUNTS absente) : le rappel
+      //    part, sans parler de suppression, et aucun compte n'est supprimé.
+      const job = testApp.app.get(UnverifiedAccountsService);
+      expect(await job.run(now)).toEqual({ reminded: 1, notified: 0, deleted: 0, skipped: false });
+      expect(emails.sent.map((email) => email.to)).toEqual(['nc-relance@example.tn']);
+      expect(emails.sent[0]?.subject).toMatch(/^Rappel/);
+      expect(emails.sent[0]?.text).not.toContain('supprimé');
+      expect(await remaining()).toEqual(everyone);
+      emails.clear();
+
+      // 2. Suppression activée (DELETE_UNVERIFIED_ACCOUNTS=true) : au premier passage,
+      //    les comptes déjà relancés reçoivent l'email qui annonce la suppression,
+      //    et AUCUN n'est supprimé, même celui de 200 jours.
+      const config = testApp.app.get(ConfigService);
+      const enabled = {
+        get: (key: string) => (key === 'DELETE_UNVERIFIED_ACCOUNTS' ? true : config.get(key)),
+      } as never;
+      const jobWithDeletion = new UnverifiedAccountsService(
+        testApp.prisma,
+        new EmailVerificationService(testApp.prisma, emails, enabled),
+        testApp.app.get(AccountService),
+        enabled,
+      );
+      expect(await jobWithDeletion.run(now)).toEqual({
+        reminded: 0,
+        notified: 3,
+        deleted: 0,
+        skipped: false,
+      });
+      expect(emails.sent.map((email) => email.to).sort()).toEqual([
+        'nc-ancien@example.tn',
+        'nc-rappel-tardif@example.tn',
+        'nc-relance@example.tn',
+      ]);
+      const notice = emails.sent.find((email) => email.to === 'nc-ancien@example.tn');
+      expect(notice?.subject).toMatch(/ton compte sera supprimé/);
+      expect(notice?.text).toContain(`supprimé à partir du ${formatTunisDate(inDays(27))}`);
+      expect(await remaining()).toEqual(everyone);
+
+      // Le lendemain : ni nouvelle annonce, ni suppression.
+      emails.clear();
+      expect(await jobWithDeletion.run(inDays(1))).toEqual({
+        reminded: 0,
+        notified: 0,
+        deleted: 0,
+        skipped: false,
+      });
+      expect(emails.sent).toEqual([]);
+
+      // 3. 28 jours plus tard : les trois comptes prévenus sont supprimés. Le compte
+      //    récent reçoit son rappel (qui annonce la suppression) ; le modérateur et
+      //    le compte confirmé ne sont jamais touchés.
+      expect(await jobWithDeletion.run(inDays(28))).toEqual({
+        reminded: 1,
+        notified: 0,
+        deleted: 3,
+        skipped: false,
+      });
+      expect(await remaining()).toEqual([
+        'nc-confirme@example.tn',
+        'nc-moderateur@example.tn',
+        'nc-recent@example.tn',
+      ]);
+      const recent = () =>
+        testApp.prisma.user.findUniqueOrThrow({ where: { email: 'nc-recent@example.tn' } });
+      expect((await recent()).deletionNoticeSentAt).toEqual(inDays(28));
+
+      // 4. Suppression désactivée de nouveau : l'annonce est retirée. Si elle est
+      //    réactivée plus tard, le compte sera prévenu à nouveau avant toute suppression.
+      expect(await job.run(inDays(29))).toMatchObject({ reminded: 0, deleted: 0 });
+      expect((await recent()).deletionNoticeSentAt).toBeNull();
     });
   });
 

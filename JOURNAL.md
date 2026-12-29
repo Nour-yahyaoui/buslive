@@ -2146,3 +2146,52 @@ traité ensuite.
   - à la main : `/legal/privacy` ne parle pas de suppression ; avec
     `DELETE_UNVERIFIED_ACCOUNTS=true` dans `apps/api/.env` (puis redémarrage de
     l'API), la page et l'email affiché dans la console l'annoncent.
+
+### Point 12 (suite) — Pas de suppression sans email qui l'annonce (29/12/2026)
+
+- **Problème** : avec `DELETE_UNVERIFIED_ACCOUNTS` désactivée pendant des mois,
+  les rappels partaient sans parler de suppression. À l'activation, le premier
+  passage de la tâche supprimait aussitôt les comptes de plus de 30 jours dont
+  le rappel avait plus de 27 jours : des comptes jamais prévenus.
+- **Fait** :
+  - nouvelle colonne `users.deletion_notice_sent_at` (migration
+    `20261229120000_deletion_notice`) : date du premier email qui annonce la
+    suppression. La suppression l'exige, partie depuis au moins 27 jours
+    (`deleteNoticeSentBefore` dans `unverifiedAccountCutoffs`) ; `NULL` ne
+    passe jamais ce filtre ;
+  - l'email d'inscription et le rappel annoncent la suppression (si elle est
+    activée, pour un compte simple, avec un envoi réel) et notent l'annonce ;
+  - un compte déjà relancé sans annonce reçoit d'abord un nouvel email
+    (`DELETION_NOTICE`, objet « Sans confirmation, ton compte sera
+    supprimé ») : il est supprimé au plus tôt 27 jours après ;
+  - l'email donne la date (« à partir du 27/01/2027 », heure de Tunis), calculée
+    par `unverifiedDeletionFrom` (shared) ; la même date est dans le profil
+    (`deletionFrom`, qui remplace `deletedIfUnverified`) et sur la carte du
+    Profil. Pas de date tant qu'aucun email ne l'a annoncée ;
+  - tant que la suppression est désactivée, la tâche retire les annonces
+    passées : si elle est réactivée, chacun est prévenu à nouveau, avec une
+    nouvelle date ;
+  - rapport de la tâche : `{ reminded, notified, deleted, skipped }`.
+- **Fichiers** :
+  - shared : `auth.ts` (+ test), `clock.ts` (`formatTunisDate`, test dans
+    `passages.test.ts`), `user.ts` (+ test) ;
+  - API : `prisma/schema.prisma`, migration `20261229120000_deletion_notice`,
+    `src/account/unverified-accounts.service.ts` (+ test),
+    `src/email-verification/email-verification.service.ts`,
+    `verification-content.ts`, `email-verification.test.ts`,
+    `src/users/users.service.ts` (+ test), `.env.example`,
+    `test/security.e2e-test.ts`, `test/auth.e2e-test.ts` ;
+  - mobile : `src/components/EmailVerificationCard.tsx` (+ test), `fr.json`,
+    `ar.json`, profils de test (`client.test.ts`, `AuthProvider.test.tsx`,
+    `ShareProvider.test.tsx`, `backgroundTask.test.ts`) ;
+  - docs : `SECURITE.md`, `ARCHITECTURE.md`.
+- **Tester** :
+  - `pnpm test` ; `pnpm test:e2e` (`security.e2e-test.ts` : désactivée, puis
+    activée — un compte de 200 jours relancé sans annonce reçoit l'annonce et
+    n'est pas supprimé —, puis 28 jours plus tard, puis désactivée de nouveau) ;
+  - migration : `npx prisma migrate deploy`, puis
+    `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`
+    (doit afficher « empty migration »).
+- **À relire par une personne arabophone** : « دون تأكيد، سيُحذف حسابك ابتداءً من … »
+  (email), « دون تأكيد، سيُحذف الحساب ابتداءً من … » (app) et l'objet
+  « دون تأكيد، سيُحذف حسابك – BusLive ».

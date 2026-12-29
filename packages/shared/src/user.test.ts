@@ -44,11 +44,16 @@ describe('UserProfileSchema', () => {
     expect(UserProfileSchema.parse(profile).emailVerified).toBe(true);
   });
 
-  it('suppression automatique : annoncée seulement si l’API le dit (absent = non)', () => {
+  it('suppression automatique : annoncée seulement si l’API donne une date (absent = non)', () => {
     const unverified = { ...profile, emailVerified: false };
-    expect(UserProfileSchema.parse(unverified).deletedIfUnverified).toBe(false);
+    expect(UserProfileSchema.parse(unverified).deletionFrom).toBeNull();
+    // Profil gardé en cache avec l'ancien champ : ignoré, rien n'est annoncé.
     expect(
-      UserProfileSchema.parse({ ...unverified, deletedIfUnverified: true }).deletedIfUnverified,
-    ).toBe(true);
+      UserProfileSchema.parse({ ...unverified, deletedIfUnverified: true }).deletionFrom,
+    ).toBeNull();
+    const deletionFrom = '2027-01-27T10:00:00.000Z';
+    expect(UserProfileSchema.parse({ ...unverified, deletionFrom }).deletionFrom).toBe(
+      deletionFrom,
+    );
   });
 });

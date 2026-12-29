@@ -134,7 +134,7 @@
   "verification": {
     "title": "Confirme ton adresse email",
     "message": "Nous avons envoyé un lien à {{email}}. Tant que ton adresse n’est pas confirmée, tes signalements comptent moins.",
-    "deletion": "Sans confirmation, le compte est supprimé {{days}} jours après sa création.",
+    "deletion": "Sans confirmation, le compte sera supprimé à partir du {{date}}.",
     "resend": "Renvoyer l’email",
     "sent": "Email envoyé. Pense à regarder dans les courriers indésirables.",
     "tooMany": "Tu as déjà demandé plusieurs emails. Réessaie dans une heure.",
