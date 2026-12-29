@@ -1,4 +1,4 @@
-import { EMAIL_VERIFICATION_RULES, type UserProfile } from '@buslive/shared';
+import { formatTunisDate, type UserProfile } from '@buslive/shared';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -55,10 +55,10 @@ export function EmailVerificationCard({ user }: { user: UserProfile }) {
     <Card style={styles.card}>
       <AppText variant="heading">{t('verification.title')}</AppText>
       <AppText color="textMuted">{t('verification.message', { email: user.email })}</AppText>
-      {/* Annoncée seulement si le serveur supprime vraiment (DELETE_UNVERIFIED_ACCOUNTS). */}
-      {user.deletedIfUnverified ? (
+      {/* Date donnée par l'API, la même que dans l'email (DELETE_UNVERIFIED_ACCOUNTS). */}
+      {user.deletionFrom ? (
         <AppText color="textMuted">
-          {t('verification.deletion', { days: EMAIL_VERIFICATION_RULES.deleteAfterDays })}
+          {t('verification.deletion', { date: formatTunisDate(new Date(user.deletionFrom)) })}
         </AppText>
       ) : null}
       {message ? (

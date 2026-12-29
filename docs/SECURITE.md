@@ -99,8 +99,13 @@ importante. Le déploiement lui-même est décrit dans [DEPLOIEMENT.md](DEPLOIEM
 - **Suppression des comptes non confirmés** : réglage à part,
   `DELETE_UNVERIFIED_ACCOUNTS` (désactivé par défaut, même avec Brevo). Sans lui,
   le compte reçoit seulement le rappel à 3 jours et reste ouvert. Activé, le compte
-  est supprimé 30 jours après sa création, et au moins 27 jours après le rappel ;
-  l'email, la politique de confidentialité et l'app ne l'annoncent que dans ce cas.
+  est supprimé 30 jours après sa création, et au moins 27 jours après le rappel
+  ET après un email qui annonce la suppression avec sa date
+  (`deletion_notice_sent_at`). Un compte relancé quand le réglage était désactivé
+  reçoit d'abord cette annonce : il n'est jamais supprimé sans avoir été prévenu.
+  Désactiver le réglage retire les annonces passées (à la réactivation, chacun
+  est prévenu à nouveau). L'email, la politique de confidentialité et l'app ne
+  l'annoncent que si le réglage est activé.
 - **Durées de conservation** (`RETENTION_RULES`, `@buslive/shared/privacy.ts`),
   appliquées chaque jour par `RetentionService` (notifications et appareils :
   `NotificationsService`) :

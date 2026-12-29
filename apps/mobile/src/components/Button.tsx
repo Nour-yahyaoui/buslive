@@ -28,6 +28,8 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      // Nom explicite : pendant le chargement, la roue remplace le texte.
+      accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       onPress={onPress}

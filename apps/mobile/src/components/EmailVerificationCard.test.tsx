@@ -27,7 +27,7 @@ const user: UserProfile = {
   phone: null,
   notifyReportOutcome: true,
   emailVerified: false,
-  deletedIfUnverified: false,
+  deletionFrom: null,
   createdAt: '2026-12-28T10:00:00.000Z',
 };
 
@@ -65,9 +65,9 @@ describe('EmailVerificationCard', () => {
     expect(screen.queryByText(/supprimé/)).toBeNull();
   });
 
-  it('suppression automatique activée : le délai est annoncé', async () => {
-    await renderCard({ ...user, deletedIfUnverified: true });
-    expect(screen.getByText(/le compte est supprimé 30 jours après sa création/)).toBeTruthy();
+  it('suppression automatique activée : la date annoncée par email est rappelée (heure de Tunis)', async () => {
+    await renderCard({ ...user, deletionFrom: '2027-01-27T10:00:00.000Z' });
+    expect(screen.getByText(/le compte sera supprimé à partir du 27\/01\/2027/)).toBeTruthy();
   });
 
   it('« Renvoyer l’email » : confirmation à l’écran', async () => {

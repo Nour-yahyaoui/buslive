@@ -46,6 +46,15 @@ export function tunisClock(instant: Date = new Date()): ServiceClock {
   };
 }
 
+/**
+ * Date du jour à Tunis, à afficher : « 27/01/2027 » (chiffres latins dans les
+ * deux langues, comme c'est l'usage en Tunisie).
+ */
+export function formatTunisDate(instant: Date): string {
+  const [year, month, day] = tunisClock(instant).isoDate.split('-');
+  return `${day}/${month}/${year}`;
+}
+
 /** « 2026-10-19 » + n jours → « 2026-10-20 ». */
 export function addDays(isoDate: string, days: number): string {
   const [year, month, day] = isoDate.split('-').map(Number);

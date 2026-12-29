@@ -58,6 +58,8 @@ function Governorates() {
                   <label className="row" style={{ flexDirection: 'row' }}>
                     <input
                       type="checkbox"
+                      // « Ouvert » seul serait identique sur chaque ligne du tableau.
+                      aria-label={`${governorate.nameFr} ouvert dans l’app`}
                       checked={governorate.isActive}
                       onChange={(event) =>
                         toggle.mutate({ code: governorate.code, isActive: event.target.checked })

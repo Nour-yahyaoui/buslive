@@ -65,7 +65,7 @@ const styles = StyleSheet.create({
   },
   option: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44, // zone tactile minimale recommandée (44 points)
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',

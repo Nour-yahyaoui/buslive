@@ -49,7 +49,10 @@ export function StatsCard({ lineId }: { lineId: string }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.stat}>
-      <AppText variant="heading">{value}</AppText>
+      {/* Grand chiffre, pas un titre de section. */}
+      <AppText variant="heading" accessibilityRole="text">
+        {value}
+      </AppText>
       <AppText variant="caption" color="textMuted">
         {label}
       </AppText>

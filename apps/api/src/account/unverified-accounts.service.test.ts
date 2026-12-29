@@ -5,20 +5,37 @@ import { jest } from '@jest/globals';
 import { UnverifiedAccountsService } from './unverified-accounts.service';
 
 const now = new Date('2026-12-28T10:00:00.000Z');
+const DAY = 24 * 60 * 60 * 1000;
+const ago = (days: number) => new Date(now.getTime() - days * DAY);
 
-type FindManyArgs = { where: Record<string, unknown> };
+type Where = Record<string, unknown>;
 
 describe('UnverifiedAccountsService.run', () => {
-  const reminderTarget = {
-    id: 'u-rappel',
-    email: 'a@example.tn',
-    displayName: 'A',
+  const account = (id: string, overrides: object = {}) => ({
+    id,
+    email: `${id}@example.tn`,
+    displayName: id,
     locale: 'fr' as const,
-  };
+    role: 'USER' as const,
+    createdAt: ago(4),
+    verificationReminderSentAt: null,
+    deletionNoticeSentAt: null,
+    ...overrides,
+  });
+
+  /** Réponses de la base, selon la recherche : à relancer, à prévenir, à supprimer. */
+  let toRemind: object[];
+  let toNotify: object[];
+  let toDelete: object[];
   const prisma = {
     user: {
-      findMany: jest.fn(async (_args: FindManyArgs): Promise<object[]> => []),
+      findMany: jest.fn(async ({ where }: { where: Where }): Promise<object[]> => {
+        if (where.deletionNoticeSentAt === null) return toNotify;
+        if (where.verificationReminderSentAt === null) return toRemind;
+        return toDelete;
+      }),
       update: jest.fn(async () => undefined),
+      updateMany: jest.fn(async () => ({ count: 0 })),
     },
   };
   const verification = {
@@ -33,27 +50,10 @@ describe('UnverifiedAccountsService.run', () => {
       key === 'DELETE_UNVERIFIED_ACCOUNTS' ? deletionEnabled : undefined,
     ),
   };
-  let service: UnverifiedAccountsService;
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    verification.delivers = true;
-    deletionEnabled = true;
-    // 1er appel : comptes à relancer ; 2e : comptes à supprimer.
-    prisma.user.findMany
-      .mockResolvedValueOnce([reminderTarget])
-      .mockResolvedValueOnce([{ id: 'u-ancien' }]);
-    service = new UnverifiedAccountsService(
-      prisma as never,
-      verification as never,
-      accounts as never,
-      config as never,
-    );
-  });
-
-  /** Service créé avec la suppression automatique désactivée (valeur par défaut). */
-  const withoutDeletion = () => {
-    deletionEnabled = false;
+  /** Service créé avec la suppression automatique activée ou non. */
+  const service = (deletion: boolean) => {
+    deletionEnabled = deletion;
     return new UnverifiedAccountsService(
       prisma as never,
       verification as never,
@@ -62,63 +62,111 @@ describe('UnverifiedAccountsService.run', () => {
     );
   };
 
-  it('suppression activée : relance à 3 jours, supprime à 30 jours (rappel parti depuis 27 jours)', async () => {
-    const result = await service.run(now);
+  /** Critères de la recherche passée à la base qui contient ce critère. */
+  const query = (key: string, value: unknown) =>
+    prisma.user.findMany.mock.calls
+      .map(([args]) => args.where)
+      .find((where) => JSON.stringify(where[key]) === JSON.stringify(value));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    verification.delivers = true;
+    toRemind = [account('u-rappel')];
+    toNotify = [];
+    toDelete = [{ id: 'u-ancien' }];
+  });
+
+  it('suppression activée : relance à 3 jours, supprime à 30 jours (rappel et annonce partis depuis 27 jours)', async () => {
+    const result = await service(true).run(now);
 
     const cutoffs = unverifiedAccountCutoffs(now);
-    const [remindQuery, deleteQuery] = prisma.user.findMany.mock.calls.map(([args]) => args.where);
-    expect(remindQuery).toMatchObject({
+    expect(query('verificationReminderSentAt', null)).toMatchObject({
       emailVerifiedAt: null,
-      verificationReminderSentAt: null,
       createdAt: { lt: cutoffs.remindCreatedBefore },
     });
-    // Jamais un modérateur ou un administrateur ; jamais sans rappel parti depuis 27 jours.
-    expect(deleteQuery).toMatchObject({
+    // Jamais un modérateur ou un administrateur ; jamais sans rappel NI sans
+    // email annonçant la suppression, partis tous deux depuis 27 jours.
+    expect(query('createdAt', { lt: cutoffs.deleteCreatedBefore })).toMatchObject({
       emailVerifiedAt: null,
       role: 'USER',
-      createdAt: { lt: cutoffs.deleteCreatedBefore },
       verificationReminderSentAt: { lt: cutoffs.deleteRemindedBefore },
+      deletionNoticeSentAt: { lt: cutoffs.deleteNoticeSentBefore },
     });
 
-    expect(verification.send).toHaveBeenCalledWith(reminderTarget, 'REMINDER', now);
+    expect(verification.send).toHaveBeenCalledWith(toRemind[0], 'REMINDER', now);
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'u-rappel' },
       data: { verificationReminderSentAt: now },
     });
     expect(accounts.eraseUnverified).toHaveBeenCalledWith('u-ancien', now);
-    expect(result).toEqual({ reminded: 1, deleted: 1, skipped: false });
+    expect(result).toEqual({ reminded: 1, notified: 0, deleted: 1, skipped: false });
+  });
+
+  it('suppression activée après des mois désactivée : un compte déjà relancé reçoit d’abord l’annonce', async () => {
+    // Relancé il y a six mois, quand le rappel ne parlait pas de suppression.
+    const old = account('u-relance-sans-annonce', {
+      createdAt: ago(200),
+      verificationReminderSentAt: ago(197),
+    });
+    toRemind = [];
+    toNotify = [old];
+    // La base ne le renvoie pas : aucune annonce n'est partie depuis 27 jours.
+    toDelete = [];
+
+    const result = await service(true).run(now);
+
+    expect(query('deletionNoticeSentAt', null)).toMatchObject({
+      emailVerifiedAt: null,
+      role: 'USER',
+      verificationReminderSentAt: { not: null },
+    });
+    expect(verification.send).toHaveBeenCalledWith(old, 'DELETION_NOTICE', now);
+    expect(accounts.eraseUnverified).not.toHaveBeenCalled();
+    expect(result).toEqual({ reminded: 0, notified: 1, deleted: 0, skipped: false });
+  });
+
+  it('une annonce qui n’est pas partie n’est pas comptée (réessayée le lendemain)', async () => {
+    toRemind = [];
+    toNotify = [account('u-relance-sans-annonce', { verificationReminderSentAt: ago(100) })];
+    verification.send.mockRejectedValueOnce(new Error('Brevo indisponible'));
+    expect((await service(true).run(now)).notified).toBe(0);
+  });
+
+  it('suppression désactivée (par défaut) : le rappel part, rien n’est supprimé, les annonces passées sont retirées', async () => {
+    const result = await service(false).run(now);
+
+    expect(verification.send).toHaveBeenCalledWith(toRemind[0], 'REMINDER', now);
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'u-rappel' },
+      data: { verificationReminderSentAt: now },
+    });
+    // Seule la recherche des comptes à relancer : ni annonce, ni suppression.
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+    expect(accounts.eraseUnverified).not.toHaveBeenCalled();
+    // Si la suppression est réactivée plus tard, chaque compte sera prévenu à nouveau.
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({
+      where: { emailVerifiedAt: null, deletionNoticeSentAt: { not: null } },
+      data: { deletionNoticeSentAt: null },
+    });
+    expect(result).toEqual({ reminded: 1, notified: 0, deleted: 0, skipped: false });
   });
 
   it('un rappel qui n’est pas parti n’est pas noté comme envoyé (réessayé le lendemain)', async () => {
     verification.send.mockRejectedValueOnce(new Error('Brevo indisponible'));
-    const result = await service.run(now);
+    const result = await service(true).run(now);
     expect(prisma.user.update).not.toHaveBeenCalled();
     expect(result.reminded).toBe(0);
   });
 
   it('un compte confirmé entre-temps n’est pas compté comme supprimé', async () => {
     accounts.eraseUnverified.mockResolvedValueOnce(false);
-    expect((await service.run(now)).deleted).toBe(0);
+    expect((await service(true).run(now)).deleted).toBe(0);
   });
 
-  it('suppression désactivée (par défaut) : le rappel part, aucun compte n’est supprimé', async () => {
-    const result = await withoutDeletion().run(now);
-
-    expect(verification.send).toHaveBeenCalledWith(reminderTarget, 'REMINDER', now);
-    expect(prisma.user.update).toHaveBeenCalledWith({
-      where: { id: 'u-rappel' },
-      data: { verificationReminderSentAt: now },
-    });
-    // Seule la recherche des comptes à relancer : aucun compte à supprimer n'est cherché.
-    expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
-    expect(accounts.eraseUnverified).not.toHaveBeenCalled();
-    expect(result).toEqual({ reminded: 1, deleted: 0, skipped: false });
-  });
-
-  it('emails désactivés (EMAIL_PROVIDER=log) : ni rappel ni suppression', async () => {
+  it('emails désactivés (EMAIL_PROVIDER=log) : ni rappel, ni annonce, ni suppression', async () => {
     verification.delivers = false;
-    const result = await service.run(now);
-    expect(result).toEqual({ reminded: 0, deleted: 0, skipped: true });
+    const result = await service(true).run(now);
+    expect(result).toEqual({ reminded: 0, notified: 0, deleted: 0, skipped: true });
     expect(prisma.user.findMany).not.toHaveBeenCalled();
     expect(accounts.eraseUnverified).not.toHaveBeenCalled();
   });

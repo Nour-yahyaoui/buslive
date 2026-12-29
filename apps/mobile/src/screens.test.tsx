@@ -1,7 +1,7 @@
 // Tests des écrans de app/ (un fichier de test placé dans app/ deviendrait une
 // route expo-router) : états de chargement, d'erreur et liste vide, et quelques
 // actions (réglages, lien de confidentialité, confirmation d'envoi).
-import type { LineSummary } from '@buslive/shared';
+import type { LineSummary, NearbyStop } from '@buslive/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Location from 'expo-location';
@@ -22,6 +22,7 @@ import { ApiError, NetworkError } from '@/api/errors';
 import { fetchAlerts, fetchNotifications } from '@/api/me';
 import { fetchLines, fetchNearbyStops, queryKeys } from '@/api/network';
 import { proposeStop } from '@/api/proposals';
+import { useLineVehicles } from '@/live/useLineVehicles';
 import { resources } from '@/i18n';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { fontSizes, lightColors } from '@/theme/tokens';
@@ -69,7 +70,7 @@ jest.mock('@/live/ShareProvider', () => ({
 }));
 // Build de développement (pas Expo Go) : l'information sur la localisation s'affiche.
 jest.mock('@/live/environment', () => ({ isExpoGo: () => false }));
-jest.mock('@/live/useLineVehicles', () => ({ useLineVehicles: () => [] }));
+jest.mock('@/live/useLineVehicles', () => ({ useLineVehicles: jest.fn(() => []) }));
 jest.mock('@/favorites/useFavorites', () => ({ useFavorites: () => ({ favorites: undefined }) }));
 
 // Appels à l'API simulés (rien ne part sur le réseau).
@@ -131,6 +132,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(useLocalSearchParams).mockReturnValue({});
   jest.mocked(fetchNearbyStops).mockResolvedValue([]);
+  jest.mocked(useLineVehicles).mockReturnValue([]);
 });
 
 async function renderScreen(ui: ReactElement, client?: QueryClient) {
@@ -268,6 +270,36 @@ describe('Signaler', () => {
 });
 
 describe('Carte', () => {
+  it('bus en direct : le lecteur d’écran annonce sa ligne', async () => {
+    const stop: NearbyStop = {
+      id: '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a',
+      code: 'rejiche-centre',
+      nameFr: 'Rejiche – Centre',
+      nameAr: 'رجيش – المركز',
+      latitude: 35.4705,
+      longitude: 11.0336,
+      locality: null,
+      distanceMeters: 120,
+      lines: [{ id: line.id, code: line.code, color: line.color }],
+    };
+    jest.mocked(fetchNearbyStops).mockResolvedValue([stop]);
+    jest.mocked(useLineVehicles).mockReturnValue([
+      {
+        id: 'bus-1',
+        lineId: line.id,
+        directionId: line.directions[0]!.id,
+        latitude: 35.471,
+        longitude: 11.034,
+        progressMinutes: 4,
+        sharers: 1,
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    await renderScreen(<MapScreen />);
+
+    expect(await screen.findByLabelText('Bus de la ligne 10, en direct')).toBeTruthy();
+  });
+
   it('position refusée : bouton « Ouvrir les réglages »', async () => {
     jest.mocked(Location.requestForegroundPermissionsAsync).mockResolvedValueOnce({
       status: 'denied',

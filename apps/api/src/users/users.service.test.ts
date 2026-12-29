@@ -4,7 +4,9 @@ import { jest } from '@jest/globals';
 import type { User } from '../generated/prisma/client';
 import { UsersService } from './users.service';
 
+const DAY = 24 * 60 * 60 * 1000;
 const createdAt = new Date('2026-12-01T10:00:00.000Z');
+const now = new Date('2026-12-28T10:00:00.000Z');
 
 const user = (overrides: Partial<User> = {}): User =>
   ({
@@ -17,7 +19,8 @@ const user = (overrides: Partial<User> = {}): User =>
     phone: null,
     notifyReportOutcome: true,
     emailVerifiedAt: null,
-    verificationReminderSentAt: null,
+    verificationReminderSentAt: new Date(createdAt.getTime() + 3 * DAY),
+    deletionNoticeSentAt: createdAt,
     createdAt,
     ...overrides,
   }) as User;
@@ -39,18 +42,26 @@ describe('UsersService.toProfile', () => {
   });
 
   it('suppression automatique désactivée (par défaut) : aucun compte n’est menacé', () => {
-    expect(service(false).toProfile(user())).toMatchObject({
+    expect(service(false).toProfile(user(), now)).toMatchObject({
       emailVerified: false,
-      deletedIfUnverified: false,
+      deletionFrom: null,
     });
   });
 
-  it('suppression activée : seulement un compte simple dont l’adresse n’est pas confirmée', () => {
-    expect(service(true).toProfile(user()).deletedIfUnverified).toBe(true);
-    expect(service(true).toProfile(user({ emailVerifiedAt: createdAt })).deletedIfUnverified).toBe(
-      false,
+  it('suppression activée : date de suppression d’un compte simple non confirmé et prévenu', () => {
+    // Prévenu à la création, relancé à 3 jours : 30 jours après la création.
+    expect(service(true).toProfile(user(), now).deletionFrom).toBe(
+      new Date(createdAt.getTime() + 30 * DAY).toISOString(),
     );
+    expect(service(true).toProfile(user({ emailVerifiedAt: now }), now).deletionFrom).toBeNull();
     // Les modérateurs et administrateurs ne sont jamais supprimés automatiquement.
-    expect(service(true).toProfile(user({ role: 'MODERATOR' })).deletedIfUnverified).toBe(false);
+    expect(service(true).toProfile(user({ role: 'MODERATOR' }), now).deletionFrom).toBeNull();
+  });
+
+  it('suppression activée, mais aucun email ne l’a encore annoncée : pas de date', () => {
+    // Ancien compte : l'annonce part au prochain passage de la tâche quotidienne.
+    expect(
+      service(true).toProfile(user({ deletionNoticeSentAt: null }), now).deletionFrom,
+    ).toBeNull();
   });
 });

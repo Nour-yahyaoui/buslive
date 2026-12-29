@@ -85,6 +85,7 @@ export type LoginInput = z.infer<typeof LoginSchema>;
  * confirmation, un rappel part après 3 jours. La suppression après 30 jours
  * n'a lieu que si le serveur l'active (DELETE_UNVERIFIED_ACCOUNTS, désactivée
  * par défaut) ; la politique de confidentialité ne l'annonce que dans ce cas.
+ * Elle exige aussi un email annonçant la suppression parti depuis 27 jours.
  */
 export const EMAIL_VERIFICATION_RULES = {
   /** Validité d'un lien de confirmation (un nouveau lien remplace l'ancien). */
@@ -97,24 +98,59 @@ export const EMAIL_VERIFICATION_RULES = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Délai minimal entre un email (rappel, annonce) et la suppression : 27 jours. */
+const NOTICE_DAYS =
+  EMAIL_VERIFICATION_RULES.deleteAfterDays - EMAIL_VERIFICATION_RULES.reminderAfterDays;
+
 /**
  * Dates limites du traitement quotidien des comptes non confirmés. La
- * suppression exige aussi que le rappel soit parti depuis 27 jours : un compte
- * qui n'a jamais reçu d'email (envoi désactivé, panne) n'est pas supprimé
- * sans avoir eu le temps de réagir.
+ * suppression exige aussi que le rappel ET un email annonçant la suppression
+ * soient partis depuis 27 jours : un compte relancé quand la suppression était
+ * désactivée (rappel muet sur la suppression), ou qui n'a jamais reçu d'email
+ * (envoi désactivé, panne), n'est pas supprimé sans avoir été prévenu à temps.
  */
 export function unverifiedAccountCutoffs(now: Date): {
   remindCreatedBefore: Date;
   deleteCreatedBefore: Date;
   deleteRemindedBefore: Date;
+  deleteNoticeSentBefore: Date;
 } {
   const ago = (days: number) => new Date(now.getTime() - days * DAY_MS);
   const rules = EMAIL_VERIFICATION_RULES;
   return {
     remindCreatedBefore: ago(rules.reminderAfterDays),
     deleteCreatedBefore: ago(rules.deleteAfterDays),
-    deleteRemindedBefore: ago(rules.deleteAfterDays - rules.reminderAfterDays),
+    deleteRemindedBefore: ago(NOTICE_DAYS),
+    deleteNoticeSentBefore: ago(NOTICE_DAYS),
   };
+}
+
+/**
+ * Date à partir de laquelle un compte non confirmé peut être supprimé (si la
+ * suppression est activée), annoncée dans l'email et dans l'app. Un email pas
+ * encore parti (rappel, annonce : null) partira au plus tôt maintenant.
+ */
+export function unverifiedDeletionFrom(
+  account: {
+    createdAt: Date;
+    verificationReminderSentAt: Date | null;
+    deletionNoticeSentAt: Date | null;
+  },
+  now: Date,
+): Date {
+  const rules = EMAIL_VERIFICATION_RULES;
+  const created = account.createdAt.getTime();
+  const reminder =
+    account.verificationReminderSentAt?.getTime() ??
+    Math.max(created + rules.reminderAfterDays * DAY_MS, now.getTime());
+  const notice = account.deletionNoticeSentAt?.getTime() ?? now.getTime();
+  return new Date(
+    Math.max(
+      created + rules.deleteAfterDays * DAY_MS,
+      reminder + NOTICE_DAYS * DAY_MS,
+      notice + NOTICE_DAYS * DAY_MS,
+    ),
+  );
 }
 
 /** Corps de POST /auth/refresh et POST /auth/logout. */

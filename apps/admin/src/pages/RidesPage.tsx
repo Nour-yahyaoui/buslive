@@ -43,7 +43,9 @@ export function RidesPage() {
                 <th>Conducteur</th>
                 <th>Signalements</th>
                 <th>Statut</th>
-                <th />
+                <th>
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
