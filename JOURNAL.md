@@ -2249,7 +2249,7 @@ traité ensuite.
     aucune variable inconnue, refusé tel quel en production (secret JWT
     factice), valide et sans avertissement une fois le secret remplacé.
 - **Point 22 — sauvegardes chiffrées** :
-  - nouvelle image `deploy/backup.Dockerfile` (PostGIS 17 + age) ; `backup.sh`
+  - nouvelle image `deploy/backup.Dockerfile` (PostgreSQL 17 + age) ; `backup.sh`
     a trois commandes : `loop` (service quotidien, 14 jours), `once`
     (sauvegarde immédiate) et `restore` ;
   - `pg_dump` passe directement dans `age --encrypt` pour la clé PUBLIQUE
@@ -2294,3 +2294,20 @@ traité ensuite.
   serveur (`docs/DEPLOIEMENT.md` § 5.1 et 5.2), mettre la clé publique dans
   `BACKUP_AGE_RECIPIENT`, puis vérifier la première sauvegarde avec chaque copie
   (§ 5.5).
+
+### Lot 1 (suite) — Image de sauvegarde sous Debian 12 (29/12/2026)
+
+- **Problème** (CI de la PR #17) : `backup.Dockerfile` partait de
+  `postgis/postgis:17-3.5`, construite sur Debian 11 (bullseye). Le dépôt
+  PostgreSQL de Debian 11 a été retiré d'apt.postgresql.org : `apt-get update`
+  échoue (404), donc l'image de sauvegarde ne se construit plus : échec du job
+  `deploy`. Le job `e2e` construit la même image (étape « Sauvegarde chiffrée
+  puis restauration », sa seule étape qui utilise apt) : même échec, et les
+  étapes suivantes, dont les tests e2e, ne tournent pas.
+- **Fait** : l'image part de `postgres:17-bookworm` (image officielle,
+  Debian 12). Les scripts n'utilisent que `bash`, `pg_dump`, `pg_restore`,
+  `psql`, `age`, `age-keygen` et des outils de base (`date`, `du`, `find`…) :
+  rien de PostGIS côté client. Même utilisateur (root, aucune directive `USER`
+  dans les deux images), mêmes droits sur les fichiers.
+- **Fichiers** : `deploy/backup.Dockerfile`, `JOURNAL.md`.
+- **Tester** : la CI (jobs `deploy` et `e2e`).
