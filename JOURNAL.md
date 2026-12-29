@@ -2352,3 +2352,32 @@ traité ensuite.
   - `pnpm test` et `pnpm test:e2e` ;
   - `docker build -f deploy/backup.Dockerfile -t buslive-backup .`, puis
     `deploy/test-backup.sh` (commande en tête du script).
+
+### Point 25 — Build de production refusé s'il est mal configuré (29/12/2026)
+
+- **Problème** : un build EAS `production` sans `GOOGLE_MAPS_API_KEY`, sans
+  `GOOGLE_SERVICES_JSON` ou sans `EXPO_PUBLIC_API_URL` donnait quand même une
+  app : carte vide, aucune notification, ou plantage au premier appel (une
+  adresse en http est aussi bloquée par Android dans une version publiée).
+- **Fait** :
+  - `assertReleaseConfig` (fonctions pures dans `app.config.ts`) : sur la
+    machine de build EAS (`EAS_BUILD`) et pour le profil `production`
+    (`EAS_BUILD_PROFILE`), le build s'arrête avec la liste de TOUS les
+    problèmes. Adresse exigée : `https://…/api/v1` ;
+  - rien ne change pour Expo Go, les builds `development` et `preview`, la CI
+    (`expo export`) ni la lecture de la configuration par `eas build` sur le PC
+    (les variables « secret » d'EAS n'y sont pas disponibles) ;
+  - les fonctions restent dans `app.config.ts` : Expo transpile ce fichier,
+    mais pas un fichier TypeScript qu'il importerait (essayé : « Cannot find
+    module ») ;
+  - README du mobile (« Publier sur Google Play ») complété.
+- **Fichiers** : `apps/mobile/app.config.ts`,
+  `apps/mobile/src/config/appConfig.test.ts` (nouveau), `apps/mobile/README.md`,
+  `JOURNAL.md`.
+- **Tester** :
+  - `pnpm --filter @buslive/mobile test -- src/config` ;
+  - dans `apps/mobile` :
+    `EAS_BUILD=true EAS_BUILD_PROFILE=production npx expo config --type public`
+    (sous cmd : `set EAS_BUILD=true` et `set EAS_BUILD_PROFILE=production`
+    avant) doit refuser et lister ce qui manque ; sans ces variables, la
+    configuration s'affiche normalement.
