@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { adminApi } from '../api/admin';
 import { useAuth } from '../auth/AuthProvider';
 import { ErrorText } from '../components/Layout';
+import { confirmAction, confirmMessages } from '../lib/confirm';
 import { formatDateTime, ROLE_LABELS } from '../lib/format';
 
 /** Comptes : recherche, suspension, rôles (administrateurs). */
@@ -76,9 +77,17 @@ export function UsersPage() {
                     <select
                       aria-label={`Rôle de ${user.displayName}`}
                       value={user.role}
-                      onChange={(event) =>
-                        changeRole.mutate({ id: user.id, role: event.target.value as Role })
-                      }
+                      onChange={(event) => {
+                        const role = event.target.value as Role;
+                        // Annulé : le menu reprend tout seul le rôle actuel (valeur contrôlée).
+                        if (
+                          confirmAction(
+                            confirmMessages.roleChange(user.displayName, user.role, role),
+                          )
+                        ) {
+                          changeRole.mutate({ id: user.id, role });
+                        }
+                      }}
                     >
                       {ROLES.map((role) => (
                         <option key={role} value={role}>
@@ -103,9 +112,13 @@ export function UsersPage() {
                     <button
                       type="button"
                       className={user.suspendedAt ? '' : 'danger'}
-                      onClick={() =>
-                        suspend.mutate({ id: user.id, suspended: user.suspendedAt === null })
-                      }
+                      onClick={() => {
+                        const suspending = user.suspendedAt === null;
+                        // Réactiver rend l'accès : pas de confirmation.
+                        if (suspending && !confirmAction(confirmMessages.suspend(user.displayName)))
+                          return;
+                        suspend.mutate({ id: user.id, suspended: suspending });
+                      }}
                     >
                       {user.suspendedAt ? 'Réactiver' : 'Suspendre'}
                     </button>

@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { adminApi } from '../api/admin';
 import { ErrorText } from '../components/Layout';
 import { MAP_COLORS, StopMap } from '../components/StopMap';
+import { confirmAction, confirmMessages } from '../lib/confirm';
 import { formatPrice, inputToMinutes, minutesToInput, STATUS_LABELS } from '../lib/format';
 
 /**
@@ -61,9 +62,19 @@ function Governorates() {
                       // « Ouvert » seul serait identique sur chaque ligne du tableau.
                       aria-label={`${governorate.nameFr} ouvert dans l’app`}
                       checked={governorate.isActive}
-                      onChange={(event) =>
-                        toggle.mutate({ code: governorate.code, isActive: event.target.checked })
-                      }
+                      onChange={(event) => {
+                        const isActive = event.target.checked;
+                        const message = confirmMessages.governorate(
+                          governorate.nameFr,
+                          isActive,
+                          governorate.lines,
+                          governorate.stops,
+                        );
+                        // Annulé : la case reprend toute seule son état (valeur contrôlée).
+                        if (confirmAction(message)) {
+                          toggle.mutate({ code: governorate.code, isActive });
+                        }
+                      }}
                     />
                     {governorate.isActive ? 'Ouvert' : 'Fermé'}
                   </label>
@@ -259,7 +270,11 @@ function LouageStations() {
                       <button
                         type="button"
                         className="danger"
-                        onClick={() => archive.mutate(station.id)}
+                        onClick={() => {
+                          if (confirmAction(confirmMessages.archiveStation(station.nameFr))) {
+                            archive.mutate(station.id);
+                          }
+                        }}
                       >
                         Archiver
                       </button>

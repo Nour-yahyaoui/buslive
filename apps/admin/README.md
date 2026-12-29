@@ -38,6 +38,11 @@ sont écrits au journal).
 | Réseau          | ADMIN     | Ouvrir un gouvernorat, corriger un arrêt, stations et tarifs des louages |
 | Journal         | MODERATOR | Toutes les actions de modération (non modifiable, même en SQL)           |
 
+Les actions lourdes demandent une **confirmation** (boîte du navigateur, texte
+précis) : changer un rôle, suspendre un compte, annuler un trajet, ouvrir ou
+fermer un gouvernorat, archiver une station. Les décisions sur les signalements,
+« Classer » et « Réactiver » restent en un clic. Textes dans `src/lib/confirm.ts`.
+
 ## Sécurité
 
 - **Session** : le refresh token est dans un cookie `HttpOnly`, `SameSite=Strict`,
@@ -65,6 +70,7 @@ src/
   components/           mise en page, carte (Leaflet)
   pages/                un fichier par page
   lib/format.ts         dates (heure de Tunis), prix, libellés
+  lib/confirm.ts        confirmations avant les actions lourdes
 ```
 
 ## Scripts

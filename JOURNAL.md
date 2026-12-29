@@ -2381,3 +2381,27 @@ traité ensuite.
     (sous cmd : `set EAS_BUILD=true` et `set EAS_BUILD_PROFILE=production`
     avant) doit refuser et lister ce qui manque ; sans ces variables, la
     configuration s'affiche normalement.
+
+### Point 19 — Confirmation avant les actions lourdes de l'admin (29/12/2026)
+
+- **Problème** : un clic (ou un choix dans un menu) suffisait pour changer un
+  rôle (sessions fermées), suspendre un compte, annuler un trajet de
+  covoiturage (définitif, passagers prévenus), ouvrir ou fermer un gouvernorat
+  (visible par tous) ou archiver une station de louage.
+- **Fait** :
+  - `src/lib/confirm.ts` : `confirmAction` (boîte native du navigateur) et les
+    textes, qui nomment le compte, le trajet ou le gouvernorat et disent la
+    conséquence (ex. « Ses 2 ligne(s) et 12 arrêt(s) deviennent visibles par
+    tous les utilisateurs ») ;
+  - branché dans Comptes (rôle, suspension), Covoiturage (annuler le trajet),
+    Réseau (gouvernorat, archivage d'une station). Annulé : rien n'est envoyé,
+    le menu et la case reprennent leur état ;
+  - restent en un clic : les décisions sur les signalements (nombreuses,
+    écrites au journal), « Classer » un trajet et « Réactiver » un compte.
+- **Fichiers** : `apps/admin/src/lib/confirm.ts` (nouveau),
+  `src/pages/UsersPage.tsx`, `RidesPage.tsx`, `NetworkPage.tsx`,
+  `src/pages/confirmations.test.tsx` (nouveau), `apps/admin/README.md`,
+  `JOURNAL.md`.
+- **Tester** : `pnpm --filter @buslive/admin test` (9 tests ; sans les
+  confirmations, 6 échouent) ; à la main, dans l'admin, « Suspendre » puis
+  « Annuler » dans la boîte : rien ne change.
