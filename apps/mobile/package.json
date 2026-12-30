@@ -8,7 +8,8 @@
     "start": "expo start",
     "android": "expo start --android",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "eas-build-post-install": "pnpm --filter @buslive/shared run build"
   },
   "dependencies": {
     "@buslive/shared": "workspace:*",

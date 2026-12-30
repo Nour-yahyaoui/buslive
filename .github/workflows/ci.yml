@@ -58,6 +58,40 @@ jobs:
         run: pnpm audit --prod --audit-level high
         continue-on-error: true
 
+  # Ce que fait EAS Build pour les profils preview et production, dans le même ordre :
+  # installation à la racine (packages/shared/dist n'est pas dans Git), hook
+  # « eas-build-post-install » de apps/mobile, puis la commande de l'étape
+  # « Bundle JavaScript ». Job à part, en parallèle des autres : rien d'autre n'a
+  # compilé @buslive/shared avant le hook, et la CI n'est pas rallongée.
+  eas-bundle:
+    name: Bundle JavaScript comme sur EAS Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Le cache pnpm est géré plus bas (actions/cache) : on coupe le cache automatique de setup-node.
+          package-manager-cache: false
+      - run: corepack enable
+      - name: Cache du magasin pnpm
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Hook eas-build-post-install, puis bundle JavaScript (commande d'EAS)
+        working-directory: apps/mobile
+        run: |
+          if [ -e ../../packages/shared/dist ]; then
+            echo "packages/shared/dist existe déjà : la vérification ne prouverait rien." >&2
+            exit 1
+          fi
+          pnpm run eas-build-post-install
+          pnpm expo export:embed --eager --platform android --dev false
+
   e2e:
     name: Tests de bout en bout et migrations
     runs-on: ubuntu-latest

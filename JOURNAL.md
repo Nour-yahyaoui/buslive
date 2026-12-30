@@ -2778,3 +2778,43 @@ d'EAS, puis `eas build --profile preview --platform android`. Vérifié en
 local avec `npx expo config` : configuration résolue avec ces deux variables,
 build refusé sans la clé. Sans `GOOGLE_SERVICES_JSON`, l'enregistrement push
 échoue sans conséquence (erreur interceptée par `PushProvider`).
+
+### Build preview : « Unable to resolve "@buslive/shared" » (30/12/2026)
+
+- **Symptôme** : le build EAS preview échouait à l'étape « Bundle
+  JavaScript ». `main` et `exports` de `@buslive/shared` pointent vers
+  `dist/`, ignoré par git, donc absent du serveur EAS. La CI ne le voyait pas :
+  elle compile `shared` avant `expo export`.
+- **Correctif** : script `eas-build-post-install` dans
+  `apps/mobile/package.json` (`pnpm --filter @buslive/shared run build`).
+  `dist` reste hors de Git.
+- **Pourquoi ce hook** (documentation d'EAS et code de ses outils de build) :
+  - EAS installe à la racine du monorepo (`pnpm install --frozen-lockfile`,
+    dépendances de développement comprises, donc `tsup`) ;
+  - il lance ensuite `eas-build-post-install` depuis `apps/mobile`
+    (`pnpm run …`), puis l'étape « Bundle JavaScript »
+    (`expo export:embed --eager --platform android --dev false`), puis
+    Gradle. L'ordre est le même sur iOS ;
+  - ce bundle est fait à l'avance pour SDK ≥ 52, hors client de
+    développement : donc pour les profils preview et production. Le hook
+    tourne aussi pour development, sans gêne (environ 15 s) ;
+  - c'est ce que la documentation d'EAS sur les monorepos recommande :
+    compiler les autres packages du workspace depuis un script de l'app.
+- **Reproduction** dans une copie clonée propre, sans aucun `dist`, après
+  `pnpm install --frozen-lockfile` :
+  - sans le hook, la commande d'EAS échoue (code 1, même message,
+    `dist/index.cjs` introuvable) ;
+  - après `pnpm run eas-build-post-install` (16 s), elle réussit (code 0,
+    2 115 modules, bundle de 8,6 Mo, 33 fichiers d'images).
+- **CI** : nouveau job `eas-bundle`, en parallèle des autres. Il enchaîne
+  installation, garde-fou (échec si `dist` existe déjà), hook, puis commande
+  d'EAS.
+  - Rejoué en local : garde-fou déclenché si `dist` existe, succès avec le
+    hook, échec `ERR_PNPM_NO_SCRIPT` sans lui.
+  - Durée sur ce PC, à froid : 16 s pour le hook et 100 s pour le bundle.
+    Ajouté dans le job `quality`, il l'aurait rallongé d'autant : le cache
+    de Metro ne sert pas à `expo export`, dont les options diffèrent. En job
+    séparé, la CI ne dure pas plus longtemps, mais consomme quelques minutes
+    d'exécution de plus (installation comprise).
+- Fichiers : `apps/mobile/package.json`, `.github/workflows/ci.yml`,
+  `apps/mobile/README.md`, `docs/DEPLOIEMENT.md` (8.6), `JOURNAL.md`.

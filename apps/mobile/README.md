@@ -264,6 +264,12 @@ src/
   `extra.googleMapsConfigured` écrit par `app.config.ts`).
 - **Compte** : Profil → « Confidentialité » donne accès à la politique de
   confidentialité et à la suppression du compte (mot de passe demandé).
+- **Builds EAS et `@buslive/shared`** : le dossier `packages/shared/dist`
+  n'est pas dans Git, donc absent du serveur EAS. Le script
+  `eas-build-post-install` (lancé par EAS après l'installation des
+  dépendances, avant l'étape « Bundle JavaScript ») le compile. Si l'app
+  dépend un jour d'un autre package du monorepo à compiler, l'ajouter à ce
+  script. La CI rejoue ces étapes (job `eas-bundle`).
 
 ## Publier sur Google Play
 
@@ -310,8 +316,9 @@ icône adaptative et monochrome Android, écran de démarrage clair et sombre.
 
 ## Scripts
 
-| Script      | Effet                                                        |
-| ----------- | ------------------------------------------------------------ |
-| `start`     | Lance Expo (QR code pour Expo Go)                            |
-| `typecheck` | Vérifie les types                                            |
-| `test`      | Tests Jest (traductions, contrastes, client API, composants) |
+| Script                   | Effet                                                        |
+| ------------------------ | ------------------------------------------------------------ |
+| `start`                  | Lance Expo (QR code pour Expo Go)                            |
+| `typecheck`              | Vérifie les types                                            |
+| `test`                   | Tests Jest (traductions, contrastes, client API, composants) |
+| `eas-build-post-install` | Lancé par EAS Build : compile `@buslive/shared`              |

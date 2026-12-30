@@ -566,6 +566,11 @@ eas build --profile preview --platform android
 - Sans `GOOGLE_SERVICES_JSON`, les notifications push restent inactives
   (l'app fonctionne ; l'API est de toute façon en `PUSH_PROVIDER=log`).
 - Avant de tester : réveiller l'API (`/api/v1/health` dans un navigateur).
+- `packages/shared/dist` n'est pas envoyé à EAS (ignoré par git) : le script
+  `eas-build-post-install` de `apps/mobile/package.json` le compile après
+  l'installation, avant l'étape « Bundle JavaScript ». Sans lui, cette étape
+  échoue avec `Unable to resolve "@buslive/shared"`. Le job `eas-bundle` de la
+  CI rejoue ces étapes.
 
 Fin de l'essai : supprimer le service Render et le projet Neon, puis
 `apps/api/.env.neon`.
