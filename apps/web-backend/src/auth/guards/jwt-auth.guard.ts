@@ -25,8 +25,16 @@ export class JwtAuthGuard implements CanActivate {
     ]);
     if (isPublic) return true;
 
-    const request = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
-    const header = request.headers['authorization'];
+    // Type structurel minimal : on évite `Request` global, dont la définition
+    // varie selon la lib (DOM vs undici) et casse le type-check sur Vercel.
+    const request = context
+      .switchToHttp()
+      .getRequest<{
+        headers: Record<string, string | string[] | undefined>;
+        user?: AuthenticatedUser;
+      }>();
+    const rawHeader = request.headers.authorization;
+    const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     if (!header || !header.startsWith('Bearer ')) {
       throw new UnauthorizedException('Token d’accès manquant.');
     }
