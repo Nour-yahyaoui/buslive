@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "engines": {
-    "node": "22.x"
+    "node": "24.x"
   },
   "description": "Backend web de BusLive : NestJS + Prisma + Neon (sans PostGIS, sans Socket.io). Port du backend mobile, adapt\u00e9 au web.",
   "scripts": {
