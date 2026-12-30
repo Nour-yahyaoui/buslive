@@ -41,11 +41,17 @@ aucune donnée live simulée).
 - **Framework Preset** : Next.js
 - **Build Command** :
   `cd ../.. && pnpm build:shared && pnpm --filter @buslive/web-frontend run build`
-- `BACKEND_URL` : URL du backend Vercel (ex. `https://buslive-backend.vercel.app`)
-  ou `NEXT_PUBLIC_API_URL` pour un appel direct depuis le navigateur (dans ce
-  cas renseigner `CORS_ORIGINS` côté backend).
+- `BACKEND_URL` : URL du backend Vercel (ex.
+  `https://buslive-web-backend.vercel.app`) ou `NEXT_PUBLIC_API_URL` pour un
+  appel direct depuis le navigateur (dans ce cas renseigner `CORS_ORIGINS` côté
+  backend).
 - Sans `NEXT_PUBLIC_API_URL`, le navigateur appelle `/api/v1/...` en relatif et
   le rewrite de `next.config.ts` proxie vers `BACKEND_URL` (pas de CORS).
   ⚠️ Ce proxy est server-side : si le projet backend garde la _Deployment
   Protection_ Vercel, il reçoit un 401 — la désactiver ou utiliser un domaine
   personnalisé.
+
+Déploiement en production : projet Vercel `buslive-web`, servi sur
+**https://buslive-web.vercel.app**. Renommer le projet Vercel change son URL
+`*.vercel.app` ; l'ancienne adresse doit alors être ré-ajoutée comme domaine du
+projet (sinon seul `<projet>-<équipe>.vercel.app` répond).

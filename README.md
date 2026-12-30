@@ -8,6 +8,17 @@ dans le bus partage sa position, qui devient la position du bus pour tout le
 monde. Les passagers peuvent aussi signaler un bus qui n'est pas venu, un bus
 plein, un retard, etc. Lancement à Mahdia et Ksour Essef.
 
+## Démo en ligne
+
+| Application | URL |
+| --- | --- |
+| Web (Next.js) | https://buslive-web.vercel.app |
+| API web (NestJS) | https://buslive-web-backend.vercel.app/api/v1/health |
+
+Comptes du seed : `demo@buslive.app` (ADMIN) et `user@buslive.app` (USER),
+mot de passe `Demo1234`. Les deux projets Vercel se déploient depuis `main`
+(root directories `apps/web-frontend` et `apps/web-backend`).
+
 ## Structure
 
 ```

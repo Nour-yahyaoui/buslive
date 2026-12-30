@@ -34,7 +34,8 @@ Comptes de démonstration créés par le seed : `demo@buslive.app` (ADMIN) et
 
 ## Déploiement Vercel
 
-Déploiement de référence (projet `buslive-web-backend`) :
+Déploiement de référence (projet `buslive-web-backend`), servi sur
+**https://buslive-web-backend.vercel.app** :
 
 - **Root Directory** : `apps/web-backend`
 - **Framework Preset** : NestJS (détecté automatiquement). Vercel compile
@@ -49,8 +50,11 @@ Déploiement de référence (projet `buslive-web-backend`) :
   déploiement).
 - **Node.js** : 22.x (`engines` du `package.json`).
 - Variables d'environnement : `DATABASE_URL`, `JWT_ACCESS_SECRET`, `PUBLIC_URL`,
-  `FRONTEND_URL` (URL du frontend pour les liens `/share/:token`), et
-  `CORS_ORIGINS` seulement si le navigateur appelle l'API directement.
+  `FRONTEND_URL` (URL du frontend pour les liens `/share/:token`, en production
+  `https://buslive-web.vercel.app`), et `CORS_ORIGINS` seulement si le
+  navigateur appelle l'API directement. `FRONTEND_URL` est lue au démarrage de
+  la fonction : un redéploiement est nécessaire pour qu'une nouvelle valeur
+  prenne effet.
 - Le `postinstall` lance `prisma generate` : le client Prisma est généré dans
   `src/generated/prisma` et ignoré par Git.
 - `GET /api/v1/health` sert de sonde (préfixe global `api/v1`).

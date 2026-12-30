@@ -2674,3 +2674,37 @@ Expo Go. Branche `fix/essai-telephone`, un commit par point.
   Play », étape 1) et la déclarer dans les environnements `development`,
   `preview` et `production` d'EAS ; pour le build de développement, l'ajouter
   aussi dans `apps/mobile/.env.local`.
+
+---
+
+## Application web en ligne — adresses Vercel définitives (30/12/2026)
+
+### Ce qui a été fait et pourquoi
+
+- **Deux projets Vercel** déployés depuis `main` : `buslive-web` (Next.js,
+  root `apps/web-frontend`) et `buslive-web-backend` (NestJS, root
+  `apps/web-backend`, schéma poussé et données de démo réinsérées à chaque
+  build).
+- **Adresses** : https://buslive-web.vercel.app pour l'application et
+  https://buslive-web-backend.vercel.app pour l'API. `buslive.vercel.app`
+  n'était pas libre (sous-domaine `*.vercel.app` déjà pris par un autre
+  compte) : le projet frontend a été **renommé** en `buslive-web`.
+- **Renommer un projet Vercel ne renomme pas son alias** : l'ancienne adresse
+  `buslive-web-frontend.vercel.app` restait attachée. Elle a été retirée du
+  projet et `buslive-web.vercel.app` ajouté explicitement comme domaine.
+- **`FRONTEND_URL` du backend** pointe maintenant sur la nouvelle adresse (les
+  liens `/share/:token` l'utilisent) ; la variable est lue au démarrage de la
+  fonction, donc le backend a été redéployé pour la prendre en compte.
+
+### Comment le vérifier
+
+- `https://buslive-web-backend.vercel.app/api/v1/health` répond `ok`.
+- La page d'accueil de https://buslive-web.vercel.app liste les lignes et
+  https://buslive-web.vercel.app/lines/1 affiche le détail ; connexion avec
+  `demo@buslive.app` / `Demo1234`.
+- Les comptes de démo : `demo@buslive.app` (ADMIN), `user@buslive.app` (USER).
+
+### Fichiers
+
+`README.md` (section « Démo en ligne »), `apps/web-frontend/README.md`,
+`apps/web-backend/README.md`, `JOURNAL.md`.
