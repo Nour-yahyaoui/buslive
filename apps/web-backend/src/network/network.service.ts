@@ -2,7 +2,27 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { pointToPolylineMeters } from '../common/geo/polyline';
-import { progressMinutes, projectOnRoute, stopMilestones, type GeoPoint } from '@buslive/shared';
+import {
+  minutesToTime,
+  progressMinutes,
+  projectOnRoute,
+  stopMilestones,
+  type GeoPoint,
+} from '@buslive/shared';
+
+/**
+ * Champs booléens de ServiceCalendar, indexés comme Date#getUTCDay()
+ * (0 = dimanche … 6 = samedi).
+ */
+const WEEKDAY_FIELDS = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+] as const;
 
 interface ShapeStop {
   latitude: number;
@@ -43,7 +63,7 @@ export class NetworkService {
       include: {
         governorate: true,
         directions: {
-          include: { stops: { include: { stop: true } }, trips: true },
+          include: { stops: { include: { stop: true } }, departures: true },
           orderBy: { direction: 'asc' },
         },
       },
@@ -59,15 +79,56 @@ export class NetworkService {
     });
   }
 
+  /**
+   * Prochains départs d'une direction pour une date donnée.
+   *
+   * Le schéma web (sans PostGIS, sans Socket.io) ne stocke pas de « trips » :
+   * un départ = un horaire (minutes depuis minuit) rattaché à un calendrier de
+   * service (jours de la semaine + période de validité). On les projette sur un
+   * format « trip » que le frontend consomme tel quel, avec les heures de
+   * passage à chaque arrêt (départ + minutes_from_start).
+   */
   async getTrips(directionId: string, opts: { date?: string } = {}) {
     const direction = await this.prisma.lineDirection.findUnique({
       where: { id: directionId },
-      include: { trips: { include: { stopTimes: { include: { stop: true } } } } },
+      include: {
+        stops: { include: { stop: true }, orderBy: { sequence: 'asc' } },
+        departures: { include: { calendar: true } },
+      },
     });
     if (!direction) throw new NotFoundException('Direction introuvable.');
-    const trips = direction.trips
-      .filter((trip) => (opts.date ? trip.serviceDays.includes(opts.date) : true))
+
+    const serviceDate = opts.date ?? new Date().toISOString().slice(0, 10);
+    const day = new Date(`${serviceDate}T00:00:00Z`);
+    if (Number.isNaN(day.getTime())) throw new NotFoundException('Date invalide.');
+    const weekday = WEEKDAY_FIELDS[day.getUTCDay()];
+
+    const trips = direction.departures
+      .filter((departure) => {
+        const calendar = departure.calendar;
+        if (!calendar[weekday]) return false;
+        if (calendar.startDate && serviceDate < calendar.startDate.toISOString().slice(0, 10)) {
+          return false;
+        }
+        if (calendar.endDate && serviceDate > calendar.endDate.toISOString().slice(0, 10)) {
+          return false;
+        }
+        return true;
+      })
+      .map((departure) => ({
+        id: departure.id,
+        directionId: departure.directionId,
+        calendarId: departure.calendarId,
+        startTime: minutesToTime(departure.departureMinutes),
+        serviceDays: [serviceDate],
+        stopTimes: direction.stops.map((lineStop) => ({
+          stopId: lineStop.stopId,
+          arrivalMinutes: departure.departureMinutes + lineStop.minutesFromStart,
+          stop: lineStop.stop,
+        })),
+      }))
       .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
     return { directionId, trips };
   }
 
