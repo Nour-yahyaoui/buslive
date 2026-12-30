@@ -360,6 +360,7 @@ model Report {
   direction LineDirection? @relation(fields: [directionId], references: [id], onDelete: Cascade)
   stop      Stop?          @relation(fields: [stopId], references: [id], onDelete: Cascade)
   votes     ReportVote[]
+  events    TrustEvent[]
 
   @@index([lineId, status])
   @@index([stopId, status])
