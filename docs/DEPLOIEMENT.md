@@ -18,6 +18,9 @@ Internet ──443──▶ Caddy ──┬─ /api/*, /socket.io/*, /t/*, /lega
                           └─ /admin/*  (fichiers statiques)
 ```
 
+Pour un **essai gratuit** sans serveur (Render + Neon), voir la
+[section 8](#8-essai-gratuit--render--neon).
+
 La base n'expose **aucun port** : seuls les autres conteneurs la joignent.
 L'admin est sur le même domaine que l'API : son cookie de session
 (`SameSite=Strict`) fonctionne sans configuration CORS particulière.
@@ -405,3 +408,121 @@ L'API garde en mémoire les bus en direct, la limitation des requêtes et le
 cache des alertes : elle doit rester **une seule instance**. Pour en lancer
 plusieurs, il faudra d'abord passer ces trois éléments sur Redis (adaptateur
 Redis de Socket.io, compteurs partagés) ; voir [SECURITE.md](SECURITE.md).
+
+## 8. Essai gratuit : Render + Neon
+
+Pour essayer l'API en ligne sans serveur : l'API en Docker sur l'offre gratuite
+de [Render](https://render.com) (Francfort), la base sur l'offre gratuite de
+[Neon](https://neon.tech) (PostgreSQL 17 + PostGIS). La configuration de Render
+est dans [`render.yaml`](../render.yaml) (Blueprint, **aucun secret**).
+
+```
+Téléphone ──HTTPS──▶ Render (Francfort, 0,1 CPU, 512 Mo) ──TLS──▶ Neon (eu-central-1)
+```
+
+**Limites de l'essai** (à connaître avant de le montrer) :
+
+- **Mise en veille** après 15 min sans trafic. Le réveil prend 1 à 2 minutes
+  (Render, puis le démarrage de l'API : environ 1 min avec 0,1 CPU). L'app
+  abandonne une requête après 15 s : avant un essai, ouvrir
+  `https://<service>.onrender.com/api/v1/health` dans un navigateur et attendre
+  la réponse.
+- **0,1 CPU** : quelques personnes à la fois (mesuré en local avec les mêmes
+  limites : environ 2 requêtes/s, 189 Mo de mémoire au plus sur 512).
+- 750 heures gratuites par mois et par espace de travail Render.
+- **Pas de commande de pré-déploiement** sur l'offre gratuite : les migrations
+  s'appliquent depuis ton PC (8.2), et le déploiement est **manuel**
+  (`autoDeployTrigger: 'off'`), pour ne jamais déployer une version avant sa
+  migration.
+- `EMAIL_PROVIDER=log`, `PUSH_PROVIDER=log` : aucun email (les comptes restent
+  non confirmés, sans conséquence pour l'essai), aucune notification push.
+- Neon propose **PostGIS 3.5** (3.7 en développement, en CI et sur le VPS).
+  Les fonctions utilisées (`ST_DWithin`, `ST_MakePoint`, `ST_Distance`…)
+  existent dans les deux versions.
+- Bus en direct, limitation des requêtes et cache des alertes sont en mémoire :
+  remis à zéro à chaque mise en veille ou redémarrage.
+
+### 8.1 Base Neon
+
+1. Projet Neon : PostgreSQL 17, région **AWS Europe Central 1 (Frankfurt)**,
+   comme Render.
+2. Dans Neon, **Connect** : copier l'adresse de connexion **directe** (option
+   « Connection pooling » désactivée : pas de `-pooler` dans le nom d'hôte ;
+   les migrations de Prisma en ont besoin) dans `apps/api/.env.neon` :
+   ```
+   DATABASE_URL=postgresql://…@ep-….eu-central-1.aws.neon.tech/neondb?sslmode=…
+   ```
+   Ce fichier est ignoré par git (`.env.*`). Ne pas le copier ailleurs.
+
+Remarque : avec `sslmode=require`, `pg` affiche un avertissement au démarrage
+(« treated as aliases for 'verify-full' »). Le chiffrement est déjà vérifié
+(TLS 1.3, certificat contrôlé) ; `sslmode=verify-full` donne le même
+comportement sans l'avertissement.
+
+### 8.2 Migrations et données, depuis ton PC
+
+Node lit le fichier lui-même (`--env-file`) : l'adresse ne passe ni par le shell
+(une adresse Neon contient `&`, qu'un `source` couperait) ni par l'écran.
+`pnpm exec` est nécessaire pour que le seed trouve `tsx`.
+
+```bash
+cd apps/api
+# Base visée et migrations en attente (lecture seule)
+pnpm exec node --env-file=.env.neon node_modules/prisma/build/index.js migrate status
+# Applique les migrations
+pnpm exec node --env-file=.env.neon node_modules/prisma/build/index.js migrate deploy
+# Gouvernorats + réseau de DÉMONSTRATION de Mahdia (données inventées)
+pnpm exec node --env-file=.env.neon node_modules/prisma/build/index.js db seed
+```
+
+- Le seed ne crée **aucun compte** (seulement le réseau : gouvernorats,
+  opérateurs, lignes, arrêts, horaires, louages). Il est idempotent. Pour
+  n'insérer que les gouvernorats, lancer la dernière commande avec
+  `NODE_ENV=production` devant.
+- Premier administrateur (après s'être inscrit dans l'app) :
+  `pnpm exec node --env-file=.env.neon node_modules/tsx/dist/cli.mjs prisma/scripts/set-role.ts <email> ADMIN`.
+- **À chaque nouvelle migration** : `migrate deploy` ci-dessus, PUIS
+  « Manual Deploy » dans Render.
+
+### 8.3 Service Render
+
+1. Render → **New** → **Blueprint** → dépôt GitHub `inesgha/buslive` (donner à
+   Render l'accès à ce seul dépôt) → branche qui contient `render.yaml`.
+2. Render lit `render.yaml` et demande la seule valeur secrète,
+   `DATABASE_URL` : coller l'adresse directe de Neon (la même que dans
+   `.env.neon`). `JWT_ACCESS_SECRET` est générée par Render.
+3. **Deploy Blueprint**. La construction de l'image prend plusieurs minutes ;
+   dans les journaux, `API démarrée` puis les vérifications de santé
+   (`/api/v1/health`) passent.
+4. Si l'adresse attribuée n'est pas `https://buslive-api.onrender.com`
+   (nom déjà pris), corriger `PUBLIC_URL` dans **Environment**.
+5. Vérifier : `/api/v1/health/ready` (base + PostGIS), `/api/v1/lines`.
+
+### 8.4 TRUST_PROXY sur Render
+
+Render (et Cloudflare devant lui) ajoute des proxys entre le client et l'API.
+`TRUST_PROXY` doit valoir leur nombre exact : trop petit, tous les utilisateurs
+partagent la même limite de requêtes ; trop grand, un client peut inventer son
+adresse (en-tête `X-Forwarded-For`) et contourner la limite.
+
+Test sans rien journaliser : 7 connexions refusées d'affilée sur
+`/auth/login` (5 par minute et par IP), chacune avec un `X-Forwarded-For`
+inventé et différent.
+
+- **429 dès la 6e requête** : l'en-tête inventé est ignoré, la valeur n'est pas
+  trop grande.
+- **Jamais de 429** : la valeur est trop grande, la baisser.
+
+Pour vérifier qu'elle n'est pas trop petite : l'augmenter de 1 et refaire le
+test. Si le 429 disparaît, l'ancienne valeur était la bonne : la remettre.
+`render.yaml` part de `1`, la valeur la plus prudente (jamais contournable).
+
+### 8.5 Secrets de l'essai
+
+| Secret              | Où                                           | Rotation                                                                           |
+| ------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `DATABASE_URL`      | Render (Environment) et `apps/api/.env.neon` | Neon : réinitialiser le mot de passe du rôle, puis mettre à jour les deux endroits |
+| `JWT_ACCESS_SECRET` | Render (généré)                              | Nouvelle valeur générée dans Render, puis redéployer (les sessions continuent)     |
+
+Fin de l'essai : supprimer le service Render et le projet Neon, puis
+`apps/api/.env.neon`.

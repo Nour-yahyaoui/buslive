@@ -2674,3 +2674,69 @@ Expo Go. Branche `fix/essai-telephone`, un commit par point.
   Play », étape 1) et la déclarer dans les environnements `development`,
   `preview` et `production` d'EAS ; pour le build de développement, l'ajouter
   aussi dans `apps/mobile/.env.local`.
+
+## Déploiement d'essai : Render + Neon (30/12/2026)
+
+But : mettre l'API en ligne gratuitement pour un essai. API en Docker sur
+l'offre gratuite de Render (Francfort), base Neon (PostgreSQL 17 + PostGIS).
+Branche `feat/deploiement-render`.
+
+### Identifiant du projet EAS
+
+- EAS avait ajouté `extra` à `apps/mobile/app.json` au premier build : seul
+  `extra.eas.projectId` est gardé (commit séparé). Les autres valeurs recopiées
+  (`googleMapsConfigured`, `router`, `supportsRTL`) sont recalculées par
+  `app.config.ts` et les plugins ; `npx expo config` donne le même résultat.
+
+### Image Docker sur l'offre gratuite de Render
+
+Vérifié en local avec les limites de l'offre gratuite (`--memory=512m
+--cpus=0.1`, `PORT=10000`, production), sur une base jetable migrée et seedée
+avec les commandes prévues pour Neon :
+
+- **Port** : l'API lit `PORT` (Render : 10000) et écoute sur toutes les
+  interfaces : joignable depuis l'extérieur du conteneur.
+- **Mémoire** : Node voit la limite de 512 Mo et fixe son tas à 259 Mo ;
+  148 Mo au repos, 189 Mo au plus pendant le test de charge (10 passagers,
+  30 clients temps réel), aucun redémarrage.
+- **Processeur** : c'est la vraie limite (environ 2 requêtes/s, p95 ≈ 9 s sous
+  charge). Démarrage : 78 s avec `--enable-source-maps`, 63 s sans ; d'où
+  `dockerCommand: node apps/api/dist/main.js` dans `render.yaml` (le
+  Dockerfile du VPS ne change pas).
+- **Cache de construction** : Render construit avec BuildKit et garde son état
+  sur la machine de construction ; le cache pnpm (`--mount=type=cache`) est
+  compatible (vide lors d'une construction « à froid »).
+- Image : 1,15 Go (dépendances de développement gardées pour la CLI Prisma du
+  service `migrate` du VPS) ; à alléger plus tard si besoin.
+
+### render.yaml
+
+- Service web Docker, `region: frankfurt`, `plan: free`, contexte = racine du
+  dépôt, `deploy/api.Dockerfile`, santé sur `/api/v1/health` (sans requête à la
+  base : Neon peut rester en veille).
+- Aucun secret : `DATABASE_URL` en `sync: false` (demandée par Render),
+  `JWT_ACCESS_SECRET` générée par Render (256 bits en base64 : passe le
+  contrôle d'imprévisibilité de l'API). `EMAIL_PROVIDER=log`,
+  `PUSH_PROVIDER=log`, `LOG_FORMAT=json`.
+- `autoDeployTrigger: 'off'` : pas de commande de pré-déploiement sur l'offre
+  gratuite, donc les migrations s'appliquent depuis le PC avant chaque
+  déploiement manuel.
+- `TRUST_PROXY=1` : le nombre de proxys de Render (Cloudflare devant) n'est
+  pas documenté. 1 est la valeur prudente (jamais contournable) ; test à faire
+  sur le service en ligne (`docs/DEPLOIEMENT.md`, 8.4), validé en local.
+- Validé avec le schéma JSON officiel de Render (et un test négatif : région,
+  offre et déclenchement invalides sont refusés).
+
+### Base Neon
+
+- Hôte en `eu-central-1` (comme Render), connexion directe, PostgreSQL 17.12,
+  PostGIS 3.5.7 disponible (les fonctions utilisées existent en 3.5), base
+  vide, liaison chiffrée (TLS 1.3, certificat vérifié).
+- Le seed ne crée aucun compte (seulement le réseau). Commandes avec
+  `node --env-file=.env.neon` (l'adresse ne passe ni par le shell ni par
+  l'écran) et `pnpm exec` (pour que le seed trouve `tsx`).
+
+### Fichiers
+
+`apps/mobile/app.json`, `render.yaml` (nouveau), `docs/DEPLOIEMENT.md`
+(section 8), `JOURNAL.md`.
