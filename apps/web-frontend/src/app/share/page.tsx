@@ -7,6 +7,7 @@ import { Check, Copy, ExternalLink, Lock, Navigation, Radio, Square, Wifi } from
 import { LIVE_RULES } from '@buslive/shared';
 
 import Notice from '@/components/Notice';
+import { PageSkeleton } from '@/components/Skeleton';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { DEMO_LINES } from '@/lib/demo-data';
@@ -246,8 +247,9 @@ function ShareForm() {
 
   if (authLoading) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-16 text-center text-sm text-ink-soft">
-        Chargement…
+      <div aria-busy="true" aria-live="polite">
+        <span className="sr-only">Chargement de votre session…</span>
+        <PageSkeleton />
       </div>
     );
   }
