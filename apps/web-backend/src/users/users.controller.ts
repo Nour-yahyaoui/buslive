@@ -20,7 +20,7 @@ export class UsersController {
   updateMe(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(UpdateProfileSchema))
-    body: { displayName?: string; locale?: 'fr' | 'ar'; avatarUrl?: string | null },
+    body: { displayName?: string; locale?: 'fr' | 'ar' },
   ) {
     return this.users.updateProfile(user.id, body);
   }

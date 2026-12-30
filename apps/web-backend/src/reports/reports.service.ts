@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 
 import { PrismaService } from '../prisma/prisma.service';
 import { distanceMeters } from '@buslive/shared';
+import type { CreateReportInput } from './reports.schemas';
 
 /** Poids d'un vote selon la confiance de l'utilisateur (1 → ~3). */
 function voteWeight(trustScore: number): number {
@@ -16,19 +17,7 @@ const REPORT_TTL_MS = 90 * 60_000; // 90 minutes
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async createReport(
-    userId: string,
-    input: {
-      type: string;
-      lineId: string;
-      directionId?: string;
-      stopId?: string;
-      serviceDate?: string;
-      scheduledMinutes?: number;
-      delayMinutes?: number;
-      reporterLocation?: { lat: number; lng: number };
-    },
-  ) {
+  async createReport(userId: string, input: CreateReportInput) {
     let reporterDistanceMeters: number | null = null;
     if (input.reporterLocation && input.stopId) {
       const stop = await this.prisma.stop.findUnique({ where: { id: input.stopId } });
@@ -57,6 +46,8 @@ export class ReportsService {
         confirmWeight: 1,
         denyWeight: 0,
       },
+      // toView attend les votes : le rapport vient d'être créé, il n'en a aucun.
+      include: { votes: true },
     });
     return this.toView(report, userId);
   }
@@ -194,7 +185,8 @@ export class ReportsService {
       denyWeight: number;
       createdAt: Date;
       expiresAt: Date;
-      votes: { userId: string; value: string; weight: number }[];
+      // userId est nullable : un votant peut supprimer son compte.
+      votes: { userId: string | null; value: string; weight: number }[];
     },
     userId?: string,
   ) {

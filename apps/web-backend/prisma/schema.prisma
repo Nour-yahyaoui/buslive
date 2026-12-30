@@ -11,13 +11,19 @@
 //    lit/écrit les positions dans Neon à chaque requête.
 
 generator client {
-  provider = "prisma-client-js"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  // NestJS tourne en CommonJS.
+  moduleFormat        = "cjs"
+  // Imports internes en « .js » : sinon Prisma le déduit du tsconfig, absent
+  // quand le client est généré pendant « pnpm install ».
+  importFileExtension = "js"
 }
 
+// La connexion (DATABASE_URL) est définie dans prisma.config.ts — Prisma 7
+// n'accepte plus « url = env(...) » dans le schéma.
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum Role {
@@ -354,6 +360,7 @@ model Report {
   direction LineDirection? @relation(fields: [directionId], references: [id], onDelete: Cascade)
   stop      Stop?          @relation(fields: [stopId], references: [id], onDelete: Cascade)
   votes     ReportVote[]
+  events    TrustEvent[]
 
   @@index([lineId, status])
   @@index([stopId, status])

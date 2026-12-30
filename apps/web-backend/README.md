@@ -34,12 +34,32 @@ Comptes de démonstration créés par le seed : `demo@buslive.app` (ADMIN) et
 
 ## Déploiement Vercel
 
+Déploiement de référence (projet `buslive-web-backend`) :
+
 - **Root Directory** : `apps/web-backend`
-- **Framework Preset** : Other
-- `api/[[...path]].ts` est le handler catch-all : il encapsule l'instance
-  Express de Nest avec `serverless-http`.
-- Variables d'environnement : `DATABASE_URL`, `JWT_ACCESS_SECRET`,
-  `CORS_ORIGINS`, `PUBLIC_URL`, `FRONTEND_URL` (URL du frontend pour les liens
-  `/share/:token`).
+- **Framework Preset** : NestJS (détecté automatiquement). Vercel compile
+  `src/main.ts` en **une seule fonction serverless** et lui envoie toutes les
+  requêtes : pas de handler `api/` ni de `serverless-http` à maintenir.
+  ⚠️ `src/main.ts` doit importer `@nestjs/core` directement — la détection de
+  Vercel cherche cet import littéral dans le point d'entrée.
+- **Build Command** :
+  `cd ../.. && pnpm build:shared && pnpm --filter @buslive/web-backend exec prisma db push && pnpm --filter @buslive/web-backend run db:seed`
+  (le paquet `@buslive/shared` est compilé avant ; `db push` et le seed sont
+  idempotents, ils resynchronisent le schéma et les données de démo à chaque
+  déploiement).
+- **Node.js** : 22.x (`engines` du `package.json`).
+- Variables d'environnement : `DATABASE_URL`, `JWT_ACCESS_SECRET`, `PUBLIC_URL`,
+  `FRONTEND_URL` (URL du frontend pour les liens `/share/:token`), et
+  `CORS_ORIGINS` seulement si le navigateur appelle l'API directement.
 - Le `postinstall` lance `prisma generate` : le client Prisma est généré dans
   `src/generated/prisma` et ignoré par Git.
+- `GET /api/v1/health` sert de sonde (préfixe global `api/v1`).
+
+Le CLI Prisma a besoin d'accéder à `binaries.prisma.sh` : en local (réseau
+restreint), préférer `pnpm --filter @buslive/web-backend prisma:push` depuis une
+machine connectée, ou laisser le Build Command ci-dessus le faire à distance.
+
+⚠️ **Deployment Protection** : par défaut, Vercel protège les URL `*.vercel.app`
+(Vercel Authentication). Tant qu'elle est active, le frontend ne peut pas
+atteindre l'API en server-side. La désactiver (Project → Settings → Deployment
+Protection) ou utiliser un domaine personnalisé.

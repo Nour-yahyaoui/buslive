@@ -17,10 +17,7 @@ export class UsersService {
     return this.serialize(user);
   }
 
-  async updateProfile(
-    userId: string,
-    data: { displayName?: string; locale?: Locale; avatarUrl?: string | null },
-  ) {
+  async updateProfile(userId: string, data: { displayName?: string; locale?: Locale }) {
     if (data.locale !== undefined && !LOCALES.includes(data.locale)) {
       throw new BadRequestException('Locale invalide.');
     }
@@ -29,7 +26,6 @@ export class UsersService {
       data: {
         displayName: data.displayName,
         locale: data.locale,
-        avatarUrl: data.avatarUrl === undefined ? undefined : data.avatarUrl,
       },
     });
     return this.serialize(user);
@@ -74,7 +70,6 @@ export class UsersService {
     id: string;
     email: string;
     displayName: string;
-    avatarUrl: string | null;
     role: 'USER' | 'MODERATOR' | 'ADMIN';
     locale: 'fr' | 'ar';
     suspendedAt: Date | null;
@@ -84,7 +79,6 @@ export class UsersService {
       id: user.id,
       email: user.email,
       displayName: user.displayName,
-      avatarUrl: user.avatarUrl,
       role: user.role,
       locale: user.locale,
       suspended: Boolean(user.suspendedAt),

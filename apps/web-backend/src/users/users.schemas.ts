@@ -4,7 +4,6 @@ import { LOCALES } from '@buslive/shared';
 export const UpdateProfileSchema = z.object({
   displayName: z.string().min(1).max(80).optional(),
   locale: z.enum(LOCALES).optional(),
-  avatarUrl: z.string().url().nullable().optional(),
 });
 
 export const ChangePasswordSchema = z.object({

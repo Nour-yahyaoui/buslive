@@ -2,6 +2,9 @@
   "name": "@buslive/web-frontend",
   "version": "0.0.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "type": "module",
   "description": "Application web BusLive : bus en direct, partage de position et signalements (Next.js).",
   "scripts": {
