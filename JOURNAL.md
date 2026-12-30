@@ -2740,3 +2740,41 @@ avec les commandes prévues pour Neon :
 
 `apps/mobile/app.json`, `render.yaml` (nouveau), `docs/DEPLOIEMENT.md`
 (section 8), `JOURNAL.md`.
+
+### Base Neon : migrations et données (30/12/2026)
+
+- Hôte vérifié avant d'écrire (`migrate status`, lecture seule), puis
+  `migrate deploy` (15 migrations) et seed de démonstration.
+- Comptages dans la base : 24 gouvernorats (1 actif : Mahdia), 14 arrêts (tous
+  avec leur position), 4 lignes (8 sens avec tracé), 372 départs, 0 compte ;
+  `migrate diff` : aucun écart entre le schéma Prisma et la base.
+
+### En ligne : https://buslive-api.onrender.com (30/12/2026)
+
+Service créé avec le Blueprint, sur la branche `feat/deploiement-render` pour
+l'instant (GitHub Actions en panne) : passer sur `main` après la fusion.
+
+- `/api/v1/health` et `/health/ready` : 200 (PostGIS 3.5.7, donc la base
+  Neon) ; lignes (4), arrêts proches (6 autour de Mahdia), prochains passages
+  d'un arrêt (60), détail d'une ligne, `/legal/privacy` : 200.
+- Socket.io : connexion en WebSocket (`wss://`) sur l'espace `/live`, message
+  `vehicles` reçu après `watch:line`.
+- HTTP redirigé vers HTTPS ; HSTS et CSP présents ; pas de `x-powered-by` ;
+  Swagger absent (404) en production. Cloudflare est devant Render
+  (`Server: cloudflare`).
+- **TRUST_PROXY=1 n'est pas contournable** : avec des `X-Forwarded-For`
+  inventés, la limite s'applique (429). Mais deux essais ont donné une limite
+  atteinte à la 7e puis à la 5e requête au lieu de la 6e, alors que l'adresse
+  publique du poste était stable : l'API voit peut-être l'adresse d'un serveur
+  de Cloudflare (valeur trop petite : limite partagée entre utilisateurs), ou
+  un autre appareil du même réseau se connectait. À trancher avec le test
+  8.4 en passant temporairement `TRUST_PROXY` à 2.
+
+### Build preview (préparé, pas lancé)
+
+Commandes dans `docs/DEPLOIEMENT.md`, section 8.6 : `EXPO_PUBLIC_API_URL`
+(adresse Render) et `GOOGLE_MAPS_API_KEY` dans l'environnement `preview`
+d'EAS, puis `eas build --profile preview --platform android`. Vérifié en
+local avec `npx expo config` : configuration résolue avec ces deux variables,
+build refusé sans la clé. Sans `GOOGLE_SERVICES_JSON`, l'enregistrement push
+échoue sans conséquence (erreur interceptée par `PushProvider`).

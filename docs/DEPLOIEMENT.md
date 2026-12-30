@@ -498,6 +498,10 @@ pnpm exec node --env-file=.env.neon node_modules/prisma/build/index.js db seed
    (nom déjà pris), corriger `PUBLIC_URL` dans **Environment**.
 5. Vérifier : `/api/v1/health/ready` (base + PostGIS), `/api/v1/lines`.
 
+Render déploie la branche choisie à la création du Blueprint. Si c'était une
+branche de travail, la remplacer par `main` dans les réglages du service une
+fois la branche fusionnée (le déploiement reste manuel).
+
 ### 8.4 TRUST_PROXY sur Render
 
 Render (et Cloudflare devant lui) ajoute des proxys entre le client et l'API.
@@ -505,13 +509,25 @@ Render (et Cloudflare devant lui) ajoute des proxys entre le client et l'API.
 partagent la même limite de requêtes ; trop grand, un client peut inventer son
 adresse (en-tête `X-Forwarded-For`) et contourner la limite.
 
-Test sans rien journaliser : 7 connexions refusées d'affilée sur
+Test sans rien journaliser : 10 connexions refusées d'affilée sur
 `/auth/login` (5 par minute et par IP), chacune avec un `X-Forwarded-For`
-inventé et différent.
+inventé et différent (adresses réservées à la documentation, RFC 5737) :
 
-- **429 dès la 6e requête** : l'en-tête inventé est ignoré, la valeur n'est pas
-  trop grande.
-- **Jamais de 429** : la valeur est trop grande, la baisser.
+```bash
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s -o /dev/null -w '%{http_code} ' -X POST \
+    https://buslive-api.onrender.com/api/v1/auth/login \
+    -H 'content-type: application/json' -H "x-forwarded-for: 203.0.113.$i" \
+    -d '{"email":"essai@example.invalid","password":"mauvais-mot-de-passe"}'
+done; echo
+```
+
+- **Au moins un 429** : l'en-tête inventé est ignoré, la valeur n'est pas trop
+  grande.
+- **Aucun 429** : la valeur est trop grande, la baisser.
+
+Faire le test quand personne d'autre ne se connecte depuis la même adresse
+(un téléphone sur le même partage de connexion compte dans la même limite).
 
 Pour vérifier qu'elle n'est pas trop petite : l'augmenter de 1 et refaire le
 test. Si le 429 disparaît, l'ancienne valeur était la bonne : la remettre.
@@ -523,6 +539,33 @@ test. Si le 429 disparaît, l'ancienne valeur était la bonne : la remettre.
 | ------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `DATABASE_URL`      | Render (Environment) et `apps/api/.env.neon` | Neon : réinitialiser le mot de passe du rôle, puis mettre à jour les deux endroits |
 | `JWT_ACCESS_SECRET` | Render (généré)                              | Nouvelle valeur générée dans Render, puis redéployer (les sessions continuent)     |
+
+### 8.6 Build « preview » de l'app (APK d'essai)
+
+L'app d'un build EAS ne lit pas `apps/mobile/.env.local` (ignoré par git, donc
+pas envoyé à EAS) : l'adresse de l'API et la clé Google Maps se déclarent dans
+l'environnement `preview` d'EAS. Sans clé, le build preview est refusé
+(`app.config.ts`).
+
+```bash
+cd apps/mobile
+# Variables déjà déclarées pour preview
+eas env:list preview
+# Adresse de l'API (publique : elle est lisible dans l'app)
+eas env:create preview --name EXPO_PUBLIC_API_URL --value https://buslive-api.onrender.com/api/v1 --visibility plaintext
+# Clé Google Maps : sans --value, EAS la demande (elle ne reste pas dans l'historique du terminal)
+eas env:create preview --name GOOGLE_MAPS_API_KEY --visibility sensitive
+# APK à installer sur le téléphone
+eas build --profile preview --platform android
+```
+
+- Variable déjà présente : ajouter `--force` pour la remplacer.
+- La clé Google Maps doit autoriser le paquet `tn.buslive.app` avec
+  l'empreinte SHA-1 du certificat de signature d'EAS
+  (`eas credentials -p android`).
+- Sans `GOOGLE_SERVICES_JSON`, les notifications push restent inactives
+  (l'app fonctionne ; l'API est de toute façon en `PUSH_PROVIDER=log`).
+- Avant de tester : réveiller l'API (`/api/v1/health` dans un navigateur).
 
 Fin de l'essai : supprimer le service Render et le projet Neon, puis
 `apps/api/.env.neon`.
