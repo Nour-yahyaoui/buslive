@@ -1,6 +1,5 @@
 # BusLive
 
-
 Savoir où est son bus en temps réel, grâce aux autres passagers.
 
 BusLive est une application de transport en commun pour la Tunisie. Un passager
@@ -10,9 +9,9 @@ plein, un retard, etc. Lancement à Mahdia et Ksour Essef.
 
 ## Démo en ligne
 
-| Application | URL |
-| --- | --- |
-| Web (Next.js) | https://buslive-web.vercel.app |
+| Application      | URL                                                  |
+| ---------------- | ---------------------------------------------------- |
+| Web (Next.js)    | https://buslive-web.vercel.app                       |
 | API web (NestJS) | https://buslive-web-backend.vercel.app/api/v1/health |
 
 Comptes du seed : `demo@buslive.app` (ADMIN) et `user@buslive.app` (USER),
