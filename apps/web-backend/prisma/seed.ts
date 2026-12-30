@@ -5,10 +5,17 @@
  * Usage : pnpm --filter @buslive/web-backend db:seed
  */
 import { hash } from '@node-rs/argon2';
-import { PrismaClient } from '../src/generated/prisma';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { timeToMinutes } from '@buslive/shared';
+import { PrismaClient } from '../src/generated/prisma/client';
 
-const prisma = new PrismaClient();
+// Prisma 7 : la connexion passe par un « driver adapter » (pilote « pg »).
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error('DATABASE_URL est requis pour lancer le seed.');
+}
+
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
 // --- Données de démonstration (sous-ensemble du réseau Mahdia) ---------------
 
