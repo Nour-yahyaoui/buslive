@@ -35,11 +35,20 @@ Comptes de démonstration créés par le seed : `demo@buslive.app` (ADMIN) et
 ## Déploiement Vercel
 
 - **Root Directory** : `apps/web-backend`
-- **Framework Preset** : Other
-- `api/[[...path]].ts` est le handler catch-all : il encapsule l'instance
-  Express de Nest avec `serverless-http`.
-- Variables d'environnement : `DATABASE_URL`, `JWT_ACCESS_SECRET`,
-  `CORS_ORIGINS`, `PUBLIC_URL`, `FRONTEND_URL` (URL du frontend pour les liens
-  `/share/:token`).
+- **Framework Preset** : NestJS (détecté automatiquement). Vercel compile
+  `src/main.ts` en **une seule fonction serverless** et lui envoie toutes les
+  requêtes : pas de handler `api/` ni de `serverless-http` à maintenir.
+  ⚠️ `src/main.ts` doit importer `@nestjs/core` directement — la détection de
+  Vercel cherche cet import littéral dans le point d'entrée.
+- **Build Command** : `cd ../.. && pnpm build:shared` (le paquet
+  `@buslive/shared` est compilé avant, il n'a pas de `dist` versionné).
+- **Node.js** : 22.x (`engines` du `package.json`), Prisma 7 refusant les
+  versions plus récentes (20.19+/22.12+/24).
+- Variables d'environnement : `DATABASE_URL`, `JWT_ACCESS_SECRET`, `PUBLIC_URL`,
+  `FRONTEND_URL` (URL du frontend pour les liens `/share/:token`), et
+  `CORS_ORIGINS` seulement si le navigateur appelle l'API directement.
 - Le `postinstall` lance `prisma generate` : le client Prisma est généré dans
   `src/generated/prisma` et ignoré par Git.
+- Le schéma n'est pas migré automatiquement : lancer une fois
+  `pnpm --filter @buslive/web-backend prisma:push` puis `db:seed` (le CLI Prisma
+  a besoin d'accéder à `binaries.prisma.sh`).
