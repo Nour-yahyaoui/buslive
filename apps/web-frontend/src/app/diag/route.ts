@@ -21,7 +21,7 @@ export async function GET() {
           status: res.status,
           location: res.headers.get('location'),
           contentType: res.headers.get('content-type'),
-          body: text.slice(0, 900),
+          body: text.slice(0, 4000),
         };
       } catch (e) {
         return { url, error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) };

@@ -30,6 +30,7 @@ export default async function handler(req: Request, res: Response): Promise<void
       JSON.stringify({
         statusCode: 500,
         error: 'BOOT_FAILED',
+        node: process.version,
         message: `Le backend n'a pas pu démarrer : ${message}`,
         stack,
       }),
