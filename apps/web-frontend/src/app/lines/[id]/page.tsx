@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Clock, Crosshair, Flag, MapPin, Radio, Users } from 'lucide-react';
+import { ArrowLeft, Clock, Crosshair, Flag, MapPin, Radio, RefreshCw, Users } from 'lucide-react';
 
 import MapPanel, { type MapRoute, type MapStop, type MapVehicle } from '@/components/MapPanel';
 import Notice from '@/components/Notice';
 import ReportCard from '@/components/ReportCard';
+import { LineDetailSkeleton, ReportCardSkeleton } from '@/components/Skeleton';
 import { api } from '@/lib/api';
 import { DEMO_LINES } from '@/lib/demo-data';
 import { formatDuration, formatRelative, minutesToClock, todayIsoDate } from '@/lib/format';
@@ -18,7 +19,11 @@ export default function LineDetailPage() {
   const lineId = params.id;
 
   const [line, setLine] = useState<Line | null>(null);
-  const [offline, setOffline] = useState(false);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'demo' | 'missing'>('loading');
+  const [reloadKey, setReloadKey] = useState(0);
+  // `line` peut encore décrire l'identifiant précédent après une navigation.
+  const viewState = line?.id === lineId ? loadState : 'loading';
+  const offline = viewState === 'demo';
   const [rawDirectionId, setRawDirectionId] = useState<string>('');
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
@@ -36,19 +41,20 @@ export default function LineDetailPage() {
     (async () => {
       try {
         const data = await api.line(lineId);
-        if (active) setLine(data);
+        if (!active) return;
+        setLine(data);
+        setLoadState('ready');
       } catch {
+        if (!active) return;
         const demo = DEMO_LINES.find((l) => l.id === lineId);
-        if (active) {
-          setLine(demo ?? null);
-          setOffline(true);
-        }
+        setLine(demo ?? null);
+        setLoadState(demo ? 'demo' : 'missing');
       }
     })();
     return () => {
       active = false;
     };
-  }, [lineId]);
+  }, [lineId, reloadKey]);
 
   // Bus en direct (3 s) et signalements (15 s).
   useEffect(() => {
@@ -160,16 +166,37 @@ export default function LineDetailPage() {
     );
   };
 
+  if (viewState === 'loading') {
+    return (
+      <div aria-busy="true" aria-live="polite">
+        <span className="sr-only">Chargement de la ligne…</span>
+        <LineDetailSkeleton />
+      </div>
+    );
+  }
+
   if (!line) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-16 text-center">
         <h1 className="text-2xl font-extrabold">Ligne introuvable</h1>
         <p className="mt-2 text-sm text-ink-soft">
-          Cette ligne n&apos;existe pas ou l&apos;API est déconnectée.
+          Cette ligne n&apos;existe pas ou le service est momentanément indisponible.
         </p>
-        <Link href="/" className="btn-primary mt-6">
-          <ArrowLeft size={16} /> Retour à l&apos;accueil
-        </Link>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setLoadState('loading');
+              setReloadKey((k) => k + 1);
+            }}
+            className="btn-primary"
+          >
+            <RefreshCw size={16} /> Réessayer
+          </button>
+          <Link href="/" className="btn-secondary">
+            <ArrowLeft size={16} /> Retour à l&apos;accueil
+          </Link>
+        </div>
       </div>
     );
   }
@@ -184,9 +211,16 @@ export default function LineDetailPage() {
       </Link>
 
       {offline ? (
-        <Notice tone="offline">
-          Aperçu hors ligne : le tracé et les arrêts proviennent du jeu de démonstration. Aucune
-          position en direct n&apos;est disponible.
+        <Notice
+          tone="offline"
+          title="Aperçu de démonstration"
+          onRetry={() => {
+            setLoadState('loading');
+            setReloadKey((k) => k + 1);
+          }}
+        >
+          Le service ne répond pas : le tracé et les arrêts proviennent du jeu de démonstration.
+          Aucune position en direct n&apos;est disponible.
         </Notice>
       ) : null}
 
@@ -350,9 +384,16 @@ export default function LineDetailPage() {
           </Link>
         </div>
         {reports.length === 0 ? (
-          <p className="card p-6 text-center text-sm text-ink-soft">
-            Aucun signalement actif sur cette ligne.
-          </p>
+          viewState === 'ready' ? (
+            <p className="card p-6 text-center text-sm text-ink-soft">
+              Aucun signalement actif sur cette ligne.
+            </p>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              <ReportCardSkeleton />
+              <ReportCardSkeleton />
+            </div>
+          )
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
             {reports.map((r) => (

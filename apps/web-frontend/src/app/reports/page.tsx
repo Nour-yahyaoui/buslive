@@ -6,6 +6,7 @@ import { Flag, Lock, Plus, RefreshCw } from 'lucide-react';
 import { REPORT_TYPES } from '@buslive/shared';
 
 import Notice from '@/components/Notice';
+import { ReportListSkeleton } from '@/components/Skeleton';
 import ReportCard from '@/components/ReportCard';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -149,7 +150,15 @@ export default function ReportsPage() {
         </button>
       </div>
 
-      {apiError ? <Notice tone="offline">{apiError}</Notice> : null}
+      {apiError ? (
+        <Notice
+          tone="offline"
+          title="Signalements indisponibles"
+          onRetry={() => setTick((t) => t + 1)}
+        >
+          {apiError}
+        </Notice>
+      ) : null}
 
       {/* Formulaire */}
       <section className="card p-6">
@@ -266,7 +275,7 @@ export default function ReportsPage() {
         </div>
 
         {loading ? (
-          <p className="card p-8 text-center text-sm text-ink-soft">Chargement des signalements…</p>
+          <ReportListSkeleton count={4} />
         ) : reports.length === 0 ? (
           <p className="card p-8 text-center text-sm text-ink-soft">Aucun signalement actif.</p>
         ) : (

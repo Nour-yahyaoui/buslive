@@ -5,16 +5,18 @@
   "engines": {
     "node": "22.x"
   },
-  "description": "Backend web de BusLive : NestJS + Prisma + Neon (sans PostGIS, sans Socket.io). Port du backend mobile, adapté au web.",
+  "description": "Backend web de BusLive : NestJS + Prisma + Neon (sans PostGIS, sans Socket.io). Port du backend mobile, adapt\u00e9 au web.",
   "scripts": {
     "build": "nest build",
     "dev": "tsc-watch -p tsconfig.build.json --onSuccess \"node --enable-source-maps dist/main.js\"",
     "start": "node --enable-source-maps dist/main.js",
-    "typecheck": "prisma generate && tsc --noEmit",
+    "typecheck": "prisma generate && tsc --noEmit && tsc --noEmit -p tsconfig.api.json",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "build:serverless": "esbuild dist/serverless.js --bundle --platform=node --target=node22 --format=cjs --outfile=dist/serverless.bundle.js --log-level=warning --external:pg --external:pg-native --external:prisma --external:@prisma/client --external:@prisma/adapter-pg \"--external:*.prisma\" --external:@node-rs/argon2 --external:@nestjs/microservices --external:@nestjs/websockets --external:@nestjs/platform-socket.io --external:class-transformer --external:class-validator --external:cache-manager",
+    "build:vercel": "nest build && pnpm run build:serverless"
   },
   "dependencies": {
     "@buslive/shared": "workspace:*",
@@ -38,6 +40,7 @@
     "@types/node": "^22.20.5",
     "@types/pg": "^8.15.6",
     "dotenv": "^18.0.8",
+    "esbuild": "0.28.2",
     "prisma": "7.10.1",
     "tsc-watch": "^7.2.1",
     "tsx": "^4.23.15",

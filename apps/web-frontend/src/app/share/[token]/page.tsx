@@ -7,6 +7,7 @@ import { ArrowLeft, Clock, Radio, Share2, User } from 'lucide-react';
 
 import MapPanel, { type MapRoute, type MapStop, type MapVehicle } from '@/components/MapPanel';
 import Notice from '@/components/Notice';
+import { ShareSkeleton } from '@/components/Skeleton';
 import { api } from '@/lib/api';
 import { formatDuration, formatRelative } from '@/lib/format';
 import { usePolling } from '@/lib/use-polling';
@@ -68,7 +69,7 @@ export default function SharedPositionPage() {
       </Link>
 
       {loading ? (
-        <div className="card p-10 text-center text-sm text-ink-soft">Chargement du partage…</div>
+        <ShareSkeleton />
       ) : error || !session ? (
         <div className="card p-10 text-center">
           <h1 className="text-2xl font-extrabold">Partage introuvable</h1>
