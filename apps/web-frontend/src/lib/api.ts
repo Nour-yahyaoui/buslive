@@ -81,6 +81,12 @@ function getAccess(): string | null {
   return memoryAccess || tokens.access;
 }
 
+/**
+ * Met à jour le jeton d'accès en mémoire et dans le stockage.
+ * `setAccess(null)` SUPPRIME le jeton : à n'utiliser que pour une déconnexion.
+ * Après un login ou un refresh, passer le nouveau jeton (`setAccess(pair.accessToken)`)
+ * et surtout pas `null`, sinon la requête suivante part sans `Authorization`.
+ */
 function setAccess(value: string | null) {
   memoryAccess = value;
   writeStorage(ACCESS_KEY, value);
@@ -104,7 +110,7 @@ export async function refreshTokens(): Promise<TokenPair | null> {
         }
         const pair = (await res.json()) as TokenPair;
         tokens.save(pair);
-        setAccess(null);
+        setAccess(pair.accessToken);
         return pair;
       } catch {
         return null;
@@ -164,7 +170,7 @@ export const api = {
       ...json({ email, password }),
     });
     tokens.save(pair);
-    setAccess(null);
+    setAccess(pair.accessToken);
     return pair;
   },
   logout: async () => {
