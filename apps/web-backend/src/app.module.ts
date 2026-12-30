@@ -16,6 +16,8 @@ import { UsersModule } from './users/users.module';
     ConfigModule.forRoot({ isGlobal: true, cache: true, validate: validateEnv }),
     PrismaModule,
     HealthModule,
+    // Documentation publique de l’API : GET /api/docs (+ alias /api/v1/docs).
+    DocsModule,
     AuthModule,
     UsersModule,
     NetworkModule,

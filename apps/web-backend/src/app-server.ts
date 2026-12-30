@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 
+import { RequestMethod } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -39,7 +40,11 @@ export async function createApp(): Promise<NestExpressApplication> {
   });
 
   // Préfixe commun : /api/v1/... (santé, auth, network, live, reports…).
-  app.setGlobalPrefix(`${API_PREFIX}/v1`);
+  // Seule exception : la documentation publique, aussi exposée hors version
+  // sur GET /api/docs (le contrôleur DocsController, lui, suit le préfixe).
+  app.setGlobalPrefix(`${API_PREFIX}/v1`, {
+    exclude: [{ path: `${API_PREFIX}/docs`, method: RequestMethod.GET }],
+  });
 
   return app;
 }
