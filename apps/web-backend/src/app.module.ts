@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 
 import { validateEnv } from './config/env.schema';
 import { AuthModule } from './auth/auth.module';
+import { DocsModule } from './docs/docs.module';
 import { HealthModule } from './health/health.module';
 import { LiveModule } from './live/live.module';
 import { NetworkModule } from './network/network.module';

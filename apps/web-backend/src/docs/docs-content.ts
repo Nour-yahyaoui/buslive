@@ -409,8 +409,8 @@ export function buildDocsHtml(): string {
     section(
       'vue-ensemble',
       '1. Vue d’ensemble',
-      '<p><strong>BusLive Web Backend</strong> est l’API du projet web : elle sert le réseau de bus (gouvernorats, lignes, arrêts, horaires), le suivi en direct des bus par les passagers, et les signalements communautaires avec votes pondérés par la confiance. C’est le backend sur lequel le prochain développeur continuera le travail — notamment pour construire le futur panneau d’administration.',
-      '<table><thead><tr><th>Élément</th><th>Choix</th><th>Détail</th></tr></thead><tbody>' +
+      '<p><strong>BusLive Web Backend</strong> est l’API du projet web : elle sert le réseau de bus (gouvernorats, lignes, arrêts, horaires), le suivi en direct des bus par les passagers, et les signalements communautaires avec votes pondérés par la confiance. C’est le backend sur lequel le prochain développeur continuera le travail — notamment pour construire le futur panneau d’administration.' +
+        '<table><thead><tr><th>Élément</th><th>Choix</th><th>Détail</th></tr></thead><tbody>' +
         '<tr><td>Runtime</td><td>NestJS 12 sur Express</td><td>Point d’entrée unique <code>src/main.ts</code> (local) et <code>src/serverless.ts</code> (Vercel).</td></tr>' +
         '<tr><td>Base</td><td>PostgreSQL Neon via Prisma 7</td><td>Modèle <code>prisma/schema.prisma</code> : 17 modèles, 12 énumérations. <strong>Aucun PostGIS</strong> : les tracés sont du GeoJSON stocké en <code>Json</code> (<code>[[lng, lat], …]</code>), les calculs géographiques sont faits en TypeScript.</td></tr>' +
         '<tr><td>Temps réel</td><td>REST + polling, base en source de vérité</td><td>Pas de WebSocket ni de mémoire serveur : chaque appel relit/agrège les sessions en base. Indispensable en serverless (instances éphémères).</td></tr>' +
@@ -424,7 +424,7 @@ export function buildDocsHtml(): string {
       'demarrage',
       '2. Démarrage local et configuration',
       '<h3>Prérequis et commandes</h3>' +
-        '<pre><code>node --version          # 22.x requis (engines)\npnpm install\ncp apps/web-backend/.env.example apps/web-backend/.env   # puis remplir les valeurs\npnpm --filter @buslive/web-backend run dev        # tsc-watch + node dist/main.js (port 3000)\npnpm --filter @buslive/web-backend run typecheck  # prisma generate + tsc (src + api/)\npnpm --filter @buslive/web-backend run build      # nest build → dist/severless via build:vercel</code></pre>' +
+        '<pre><code>node --version          # 22.x requis (engines)\npnpm install\ncp apps/web-backend/.env.example apps/web-backend/.env   # puis remplir les valeurs\npnpm --filter @buslive/web-backend run dev        # tsc-watch + node dist/main.js (port 3000)\npnpm --filter @buslive/web-backend run typecheck  # prisma generate + tsc (src + api/)\npnpm --filter @buslive/web-backend run build      # nest build → dist/serverless via build:vercel</code></pre>' +
         '<p>Le serveur démarre sur <code>http://localhost:3000/api/v1</code> et journalise l’URL au démarrage. La santé de l’API se vérifie sur <code>GET /api/v1/health</code> (sans base) et <code>GET /api/v1/health/live</code> (avec <code>SELECT 1</code>).</p>' +
         '<h3>Variables d’environnement (noms uniquement)</h3>' +
         '<p>Validées au démarrage par zod (<code>src/config/env.schema.ts</code>) : l’application refuse de démarrer si la configuration est invalide. Aucun secret n’est documenté ici — voir <code>.env.example</code>.</p>' +
