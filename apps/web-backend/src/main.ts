@@ -1,19 +1,20 @@
-import { NestFactory } from '@nestjs/core';
-import type { IncomingMessage, ServerResponse } from 'http';
+import 'reflect-metadata';
 
-// Sonde temporaire : vérifie que le preset NestJS de Vercel utilise bien
-// l'export par défaut, sans démarrer l'application.
-void NestFactory;
+import { API_PREFIX } from './constants';
+import { createApp } from './app-server';
 
-export default function handler(req: IncomingMessage, res: ServerResponse): void {
-  res.statusCode = 200;
-  res.setHeader('content-type', 'application/json; charset=utf-8');
-  res.end(
-    JSON.stringify({
-      probe: 'minimal-handler',
-      url: req.url,
-      vercel: Boolean(process.env.VERCEL),
-      node: process.version,
-    }),
-  );
+/**
+ * Entrée du serveur local (`pnpm dev`, `pnpm start`).
+ *
+ * Sur Vercel, l'application est servie par la fonction `api/[...path].ts`, qui
+ * réutilise `createApp()` : le preset NestJS de Vercel n'est pas utilisé
+ * (voir `vercel.json`).
+ */
+async function bootstrap(): Promise<void> {
+  const app = await createApp();
+  const port = Number(process.env.PORT) || 3000;
+  await app.listen(port, '0.0.0.0');
+  console.log(`Web backend démarré sur http://localhost:${port}/${API_PREFIX}/v1`);
 }
+
+void bootstrap();

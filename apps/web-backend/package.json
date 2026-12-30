@@ -5,12 +5,12 @@
   "engines": {
     "node": "22.x"
   },
-  "description": "Backend web de BusLive : NestJS + Prisma + Neon (sans PostGIS, sans Socket.io). Port du backend mobile, adapté au web.",
+  "description": "Backend web de BusLive : NestJS + Prisma + Neon (sans PostGIS, sans Socket.io). Port du backend mobile, adapt\u00e9 au web.",
   "scripts": {
     "build": "nest build",
     "dev": "tsc-watch -p tsconfig.build.json --onSuccess \"node --enable-source-maps dist/main.js\"",
     "start": "node --enable-source-maps dist/main.js",
-    "typecheck": "prisma generate && tsc --noEmit",
+    "typecheck": "prisma generate && tsc --noEmit && tsc --noEmit -p tsconfig.api.json",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
