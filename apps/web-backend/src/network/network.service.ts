@@ -15,7 +15,7 @@ export class NetworkService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listGovernorates() {
-    return this.prisma.governorate.findMany({ orderBy: { name: 'asc' } });
+    return this.prisma.governorate.findMany({ orderBy: { nameFr: 'asc' } });
   }
 
   async listLines(opts: { governorateId?: string; search?: string } = {}) {
@@ -25,13 +25,14 @@ export class NetworkService {
         ...(opts.search
           ? {
               OR: [
-                { name: { contains: opts.search, mode: 'insensitive' } },
-                { code: { contains: opts.search, mode: 'insensitive' } },
+                { nameFr: { contains: opts.search, mode: 'insensitive' as const } },
+                { nameAr: { contains: opts.search, mode: 'insensitive' as const } },
+                { code: { contains: opts.search, mode: 'insensitive' as const } },
               ],
             }
           : {}),
       },
-      orderBy: { name: 'asc' },
+      orderBy: { nameFr: 'asc' },
       include: { governorate: true, directions: { include: { stops: true } } },
     });
   }
@@ -54,7 +55,7 @@ export class NetworkService {
   async listStops(governorateId?: string) {
     return this.prisma.stop.findMany({
       where: governorateId ? { governorateId } : {},
-      orderBy: { name: 'asc' },
+      orderBy: { nameFr: 'asc' },
     });
   }
 
