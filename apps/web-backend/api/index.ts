@@ -5,23 +5,25 @@ import type { Request, Response } from 'express';
  *
  * Vercel ne gère le catch-all (`[...slug]`) que pour Next.js : pour un projet
  * Node classique, une route dynamique ne couvre qu'un seul segment. `vercel.json`
- * réécrit donc `/api/…` (toutes profondeurs) vers cette fonction, qui reçoit
- * l'URL d'origine (`/api/v1/…`) et laisse Nest faire son routage.
+ * réécrit donc `/api/…` (toutes profondeurs) vers cette fonction.
  *
- * `app-server` est importé dynamiquement : si le bundle serverless ne résout pas
- * une dépendance (Prisma, pg, argon2…), l'erreur réelle est renvoyée en JSON au
- * lieu du 500 opaque de la plateforme.
+ * Nest 12 n'existe qu'en ESM et le runtime refuse `require()` d'un module ESM :
+ * `build:serverless` produit `dist/serverless.bundle.js`, un bundle CommonJS qui
+ * embarque Nest. On le charge ici ; toute erreur revient en JSON explicite.
  */
 export default async function handler(req: Request, res: Response): Promise<void> {
   try {
-    const { getExpressHandler } = await import('../src/app-server');
-    const express = await getExpressHandler();
-    express(req, res);
+    // Le bundle n'existe qu'après `build:vercel` : il est donc chargé à l'exécution.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const bundled = require('../dist/serverless.bundle.js') as {
+      default: (request: Request, response: Response) => void;
+    };
+    bundled.default(req, res);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const stack =
       error instanceof Error ? error.stack?.split('\n').slice(0, 8).join('\n') : undefined;
-    console.error('[serverless] démarrage impossible', error);
+    console.error('[serverless] bundle illisible', error);
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader('content-type', 'application/json; charset=utf-8');
