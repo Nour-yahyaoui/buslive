@@ -172,42 +172,51 @@ interface LineData {
   inbound: { headsignFr: string; headsignAr: string; departures: Record<string, number[]> };
 }
 
-const CALENDARS: {
+type CalendarSeed = {
   code: string;
   nameFr: string;
   nameAr: string;
-  days: string[];
-  startDate: string | null;
-  endDate: string | null;
+  monday: boolean;
+  tuesday: boolean;
+  wednesday: boolean;
+  thursday: boolean;
+  friday: boolean;
+  saturday: boolean;
+  sunday: boolean;
+  startDate: Date | null;
+  endDate: Date | null;
   priority: number;
-}[] = [
-  {
-    code: 'SEMAINE',
-    nameFr: 'Semaine (lundi–vendredi)',
-    nameAr: 'أيام الأسبوع',
-    days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+};
+
+/** Calendriers de service : un booléen par jour, comme dans le schéma Prisma. */
+function calendar(code: string, nameFr: string, nameAr: string, days: string[]): CalendarSeed {
+  return {
+    code,
+    nameFr,
+    nameAr,
+    monday: days.includes('monday'),
+    tuesday: days.includes('tuesday'),
+    wednesday: days.includes('wednesday'),
+    thursday: days.includes('thursday'),
+    friday: days.includes('friday'),
+    saturday: days.includes('saturday'),
+    sunday: days.includes('sunday'),
     startDate: null,
     endDate: null,
     priority: 0,
-  },
-  {
-    code: 'SAMEDI',
-    nameFr: 'Samedi',
-    nameAr: 'السبت',
-    days: ['saturday'],
-    startDate: null,
-    endDate: null,
-    priority: 0,
-  },
-  {
-    code: 'DIMANCHE',
-    nameFr: 'Dimanche',
-    nameAr: 'الأحد',
-    days: ['sunday'],
-    startDate: null,
-    endDate: null,
-    priority: 0,
-  },
+  };
+}
+
+const CALENDARS: CalendarSeed[] = [
+  calendar('SEMAINE', 'Semaine (lundi–vendredi)', 'أيام الأسبوع', [
+    'monday',
+    'tuesday',
+    'wednesday',
+    'thursday',
+    'friday',
+  ]),
+  calendar('SAMEDI', 'Samedi', 'السبت', ['saturday']),
+  calendar('DIMANCHE', 'Dimanche', 'الأحد', ['sunday']),
 ];
 
 const LINES: LineData[] = [
