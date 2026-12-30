@@ -11,7 +11,7 @@ import type { Env } from './config/env.schema';
 
 /**
  * Construction de l'application Nest, partagée entre le serveur local
- * (`main.ts`) et la fonction serverless (`api/[...path].ts`).
+ * (`main.ts`) et la fonction serverless (`api/index.ts`).
  *
  * `AppModule` est importé dynamiquement pour que l'initialisation puisse être
  * tentée dans un `try/catch` : si un module du graphe manque dans le bundle
@@ -26,11 +26,15 @@ export async function createApp(): Promise<NestExpressApplication> {
   });
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   const corsOrigins = config.get('CORS_ORIGINS', { infer: true });
+  const frontendUrl = config.get('FRONTEND_URL', { infer: true });
+
+  // CORS_ORIGINS prime ; à défaut on autorise le frontend déclaré, pour qu'un
+  // déploiement sans cette variable ne casse pas le navigateur.
+  const allowedOrigins = corsOrigins.length > 0 ? corsOrigins : frontendUrl ? [frontendUrl] : false;
 
   app.use(helmet());
-  // En production avec un seul frontend, CORS_ORIGINS contiendra son origine.
   app.enableCors({
-    origin: corsOrigins.length > 0 ? corsOrigins : false,
+    origin: allowedOrigins,
     credentials: true,
   });
 

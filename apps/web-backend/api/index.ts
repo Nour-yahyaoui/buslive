@@ -1,4 +1,4 @@
-import type { Request, Response } from 'express';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 /**
  * Fonction serverless unique du backend web.
@@ -11,12 +11,12 @@ import type { Request, Response } from 'express';
  * `build:serverless` produit `dist/serverless.bundle.js`, un bundle CommonJS qui
  * embarque Nest. On le charge ici ; toute erreur revient en JSON explicite.
  */
-export default async function handler(req: Request, res: Response): Promise<void> {
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     // Le bundle n'existe qu'après `build:vercel` : il est donc chargé à l'exécution.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const bundled = require('../dist/serverless.bundle.js') as {
-      default: (request: Request, response: Response) => void;
+      default: (request: IncomingMessage, response: ServerResponse) => void;
     };
     bundled.default(req, res);
   } catch (error) {
