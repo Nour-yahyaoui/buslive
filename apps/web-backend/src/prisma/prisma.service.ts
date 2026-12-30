@@ -19,6 +19,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
   }
 
   async onModuleInit(): Promise<void> {
-    await this.$connect();
+    // En serverless, une base injoignable au démarrage ne doit pas empêcher la
+    // fonction de booter : la requête échouera avec un 500 explicite.
+    try {
+      await this.$connect();
+    } catch (error) {
+      console.error('[prisma] connexion initiale impossible', error);
+    }
   }
 }
