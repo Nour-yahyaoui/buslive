@@ -165,7 +165,18 @@ export class LiveService {
       };
     }
 
-    const updateData: Record<string, unknown> = {
+    const updateData: {
+      acceptedPositions: { increment: number };
+      rejectedPositions: { increment: number };
+      lastLatitude?: number;
+      lastLongitude?: number;
+      lastPositionAt?: Date;
+      lastDistanceAlongMeters?: number;
+      lastProgressMinutes?: number;
+      status?: 'ENDED';
+      endReason?: 'INACTIVE';
+      endedAt?: Date;
+    } = {
       acceptedPositions: { increment: accepted },
       rejectedPositions: { increment: rejected },
     };
