@@ -185,7 +185,8 @@ export class ReportsService {
       denyWeight: number;
       createdAt: Date;
       expiresAt: Date;
-      votes: { userId: string; value: string; weight: number }[];
+      // userId est nullable : un votant peut supprimer son compte.
+      votes: { userId: string | null; value: string; weight: number }[];
     },
     userId?: string,
   ) {
