@@ -270,6 +270,18 @@ src/
   dépendances, avant l'étape « Bundle JavaScript ») le compile. Si l'app
   dépend un jour d'un autre package du monorepo à compiler, l'ajouter à ce
   script. La CI rejoue ces étapes (job `eas-bundle`).
+- **Builds release et R8** : les builds preview et production passent par R8,
+  qui retire le code Java/Kotlin inutilisé (réglage du modèle Android
+  d'Expo). Depuis AGP 9, une règle `-keep class X` ne garde plus le
+  constructeur sans argument de `X` : une classe créée par réflexion le perd
+  et l'app plante au démarrage, avant le JavaScript. Les règles ajoutées sont
+  dans `app.json` (plugin `expo-build-properties`,
+  `android.extraProguardRules`), vérifiées par
+  `src/config/proguardRules.test.ts`. Les deux règles actuelles visent
+  WorkManager 2.9.1 et Room 2.5.0, apportés par `react-native-maps` ; elles
+  deviendront inutiles avec WorkManager ≥ 2.12, qui les fournit lui-même. Les
+  builds de développement n'utilisent pas R8 : après l'ajout d'un module
+  natif, tester un build preview sur un téléphone.
 
 ## Publier sur Google Play
 

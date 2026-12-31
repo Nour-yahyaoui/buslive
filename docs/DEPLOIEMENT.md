@@ -571,6 +571,18 @@ eas build --profile preview --platform android
   l'installation, avant l'étape « Bundle JavaScript ». Sans lui, cette étape
   échoue avec `Unable to resolve "@buslive/shared"`. Le job `eas-bundle` de la
   CI rejoue ces étapes.
+- Les builds preview et production passent par R8 (réduction du code
+  Java/Kotlin). Un APK qui plante au démarrage, avant le JavaScript, avec
+  `Unable to get provider androidx.startup.InitializationProvider` ou
+  `Failed to create an instance of class …` : R8 a retiré le constructeur
+  d'une classe créée par réflexion. Les règles qui les gardent sont dans
+  `apps/mobile/app.json` (plugin `expo-build-properties`), voir le README de
+  l'app. Pour lire la trace, téléphone branché en USB :
+  `adb logcat -b crash`.
+- Vérifier ces règles sans build, dans une **copie** du dépôt (`prebuild`
+  modifie aussi `package.json`) : depuis `apps/mobile`, lancer
+  `npx expo prebuild --platform android --clean --no-install`, puis lire
+  `android/app/proguard-rules.pro`.
 
 Fin de l'essai : supprimer le service Render et le projet Neon, puis
 `apps/api/.env.neon`.

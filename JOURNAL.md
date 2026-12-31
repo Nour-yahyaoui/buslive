@@ -2818,3 +2818,69 @@ build refusé sans la clé. Sans `GOOGLE_SERVICES_JSON`, l'enregistrement push
     d'exécution de plus (installation comprise).
 - Fichiers : `apps/mobile/package.json`, `.github/workflows/ci.yml`,
   `apps/mobile/README.md`, `docs/DEPLOIEMENT.md` (8.6), `JOURNAL.md`.
+
+### APK preview : plantage au démarrage, R8 et WorkManager (31/12/2026)
+
+- **Symptôme** : l'APK du build EAS preview e106c13e se fermait au
+  lancement, avant le JavaScript :
+  `Unable to get provider androidx.startup.InitializationProvider`, causé par
+  `Failed to create an instance of class androidx.work.impl.WorkDatabase.canonicalName`.
+- **Cause** :
+  - les builds release (preview, production) passent par R8 : le modèle
+    Android d'Expo SDK 58 contient `android.enableMinifyInReleaseBuilds=true`.
+    La réduction des ressources reste désactivée ;
+  - AGP 9.2.1 (imposé par React Native 0.88) active par défaut
+    `android.r8.strictFullModeForKeepRules`. Dans ce mode, `-keep class X`
+    garde la classe, mais plus son constructeur sans argument ;
+  - WorkManager 2.9.1 n'est demandé que par `react-native-maps` (tuiles de
+    carte). Il dépend de Room 2.5.0, dont la règle est
+    `-keep class * extends androidx.room.RoomDatabase`, sans constructeur ;
+  - au démarrage, androidx.startup lance WorkManager, qui crée sa base Room
+    par réflexion (`Class.newInstance()`) : le constructeur n'existe plus.
+    Le « .canonicalName » collé au nom de la classe est une faute de texte
+    de Room 2.5.0 (corrigée en 2.6.1) : il confirme la version présente dans
+    l'APK ;
+  - même défaut pour les `InputMerger` de WorkManager, créés par réflexion à
+    chaque tâche. Sans règle, l'app démarrerait mais chaque tâche WorkManager
+    échouerait.
+- **Correctif** : plugin `expo-build-properties` (~58.0.12, installé avec
+  `npx expo install`) dans `app.json`, avec deux règles dans
+  `android.extraProguardRules` :
+  - `-keep class * extends androidx.room.RoomDatabase { <init>(); }` (celle
+    de Room ≥ 2.7) ;
+  - `-keepclassmembers class * extends androidx.work.InputMerger { <init>(); }`
+    (celle de WorkManager 2.12).
+
+  Le plugin les écrit dans `android/app/proguard-rules.pro` pendant
+  `prebuild` : aucun dossier `android` dans Git.
+
+- **Écartés** :
+  - `android.r8.strictFullModeForKeepRules=false` : réglage global, qui
+    demande un plugin maison, et qu'AGP ne permettra plus de désactiver
+    après la version 11 ;
+  - forcer WorkManager 2.12 : il faudrait modifier `build.gradle`, avec un
+    risque pour `react-native-maps`.
+- **Vérifications** :
+  - R8 lancé en local (`:app:minifyReleaseWithR8`) sans puis avec les règles.
+    Sans elles, R8 garde `WorkDatabase_Impl` mais retire son constructeur
+    (sortie `-printusage`). Avec elles, les constructeurs de
+    `WorkDatabase_Impl` et des deux `InputMerger` sont gardés ;
+  - autres bibliothèques : sur 24 classes gardées par leur nom mais privées
+    de leur constructeur sans argument, 4 relevaient de WorkManager (corrigées
+    par les règles) et 19 sont sans effet (classes statiques, abstraites ou
+    créées avec d'autres constructeurs). Reste à surveiller
+    `WebpBitmapFactoryImpl` (Fresco, images WebP ; nos images sont en PNG).
+    Les classes d'initialisation de Firebase, les `Initializer`
+    d'androidx.startup, `MapTileWorker` et les règles d'expo-task-manager,
+    expo-location et expo-notifications sont correctes ;
+  - `prebuild` dans une copie propre du dépôt : les deux règles arrivent bien
+    dans `proguard-rules.pro` ;
+  - test `src/config/proguardRules.test.ts` : il échoue si une règle disparaît
+    d'`app.json` ou n'est plus transmise par `app.config.ts`.
+- **Limite** : l'APK complet n'a pas pu être construit sur ce PC. La
+  compilation C++ de l'app dépasse la limite de 260 caractères des chemins de
+  Windows (chemins longs désactivés). La vérification sur téléphone se fera
+  avec le prochain build preview EAS.
+- Fichiers : `apps/mobile/app.json`, `apps/mobile/package.json`,
+  `pnpm-lock.yaml`, `apps/mobile/src/config/proguardRules.test.ts`,
+  `apps/mobile/README.md`, `docs/DEPLOIEMENT.md` (8.6), `JOURNAL.md`.
