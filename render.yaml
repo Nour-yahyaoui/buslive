@@ -1,0 +1,48 @@
+# Blueprint Render : API BusLive pour un ESSAI gratuit, avec une base Neon.
+# Procédure complète : docs/DEPLOIEMENT.md, section « Essai gratuit : Render + Neon ».
+#
+# Aucun secret dans ce fichier :
+#   - DATABASE_URL (sync: false) est demandée par Render à la création du Blueprint ;
+#   - JWT_ACCESS_SECRET est générée par Render (256 bits aléatoires, en base64).
+#
+# Offre gratuite (0,1 CPU, 512 Mo) : mise en veille après 15 min sans trafic, réveil
+# en 1 à 2 minutes. Pas de commande de pré-déploiement : les migrations s'appliquent
+# depuis un poste AVANT de déployer une version qui en contient.
+services:
+  - type: web
+    name: buslive-api
+    runtime: docker
+    region: frankfurt
+    plan: free
+    # Construite depuis la racine du dépôt, comme pour le VPS.
+    dockerContext: .
+    dockerfilePath: ./deploy/api.Dockerfile
+    # Sans --enable-source-maps : démarrage plus rapide avec 0,1 CPU (63 s au lieu
+    # de 78 s mesurés en local). Les traces d'erreur pointent vers le JavaScript compilé.
+    dockerCommand: node apps/api/dist/main.js
+    # Santé « vivante », sans requête à la base : Neon peut rester en veille.
+    healthCheckPath: /api/v1/health
+    # Déploiement manuel (bouton « Manual Deploy ») : sur l'offre gratuite, une
+    # version déployée automatiquement pourrait arriver avant sa migration.
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      # Essai : aucun email ni notification push envoyés (seulement journalisés).
+      - key: EMAIL_PROVIDER
+        value: log
+      - key: PUSH_PROVIDER
+        value: log
+      - key: LOG_FORMAT
+        value: json
+      # Nombre de proxys de Render devant l'API (limitation des requêtes par IP).
+      # Valeur à confirmer sur le service en ligne : voir docs/DEPLOIEMENT.md.
+      - key: TRUST_PROXY
+        value: '1'
+      # Liens des emails. À corriger si Render attribue une autre adresse.
+      - key: PUBLIC_URL
+        value: https://buslive-api.onrender.com

@@ -2674,3 +2674,147 @@ Expo Go. Branche `fix/essai-telephone`, un commit par point.
   Play », étape 1) et la déclarer dans les environnements `development`,
   `preview` et `production` d'EAS ; pour le build de développement, l'ajouter
   aussi dans `apps/mobile/.env.local`.
+
+## Déploiement d'essai : Render + Neon (30/12/2026)
+
+But : mettre l'API en ligne gratuitement pour un essai. API en Docker sur
+l'offre gratuite de Render (Francfort), base Neon (PostgreSQL 17 + PostGIS).
+Branche `feat/deploiement-render`.
+
+### Identifiant du projet EAS
+
+- EAS avait ajouté `extra` à `apps/mobile/app.json` au premier build : seul
+  `extra.eas.projectId` est gardé (commit séparé). Les autres valeurs recopiées
+  (`googleMapsConfigured`, `router`, `supportsRTL`) sont recalculées par
+  `app.config.ts` et les plugins ; `npx expo config` donne le même résultat.
+
+### Image Docker sur l'offre gratuite de Render
+
+Vérifié en local avec les limites de l'offre gratuite (`--memory=512m
+--cpus=0.1`, `PORT=10000`, production), sur une base jetable migrée et seedée
+avec les commandes prévues pour Neon :
+
+- **Port** : l'API lit `PORT` (Render : 10000) et écoute sur toutes les
+  interfaces : joignable depuis l'extérieur du conteneur.
+- **Mémoire** : Node voit la limite de 512 Mo et fixe son tas à 259 Mo ;
+  148 Mo au repos, 189 Mo au plus pendant le test de charge (10 passagers,
+  30 clients temps réel), aucun redémarrage.
+- **Processeur** : c'est la vraie limite (environ 2 requêtes/s, p95 ≈ 9 s sous
+  charge). Démarrage : 78 s avec `--enable-source-maps`, 63 s sans ; d'où
+  `dockerCommand: node apps/api/dist/main.js` dans `render.yaml` (le
+  Dockerfile du VPS ne change pas).
+- **Cache de construction** : Render construit avec BuildKit et garde son état
+  sur la machine de construction ; le cache pnpm (`--mount=type=cache`) est
+  compatible (vide lors d'une construction « à froid »).
+- Image : 1,15 Go (dépendances de développement gardées pour la CLI Prisma du
+  service `migrate` du VPS) ; à alléger plus tard si besoin.
+
+### render.yaml
+
+- Service web Docker, `region: frankfurt`, `plan: free`, contexte = racine du
+  dépôt, `deploy/api.Dockerfile`, santé sur `/api/v1/health` (sans requête à la
+  base : Neon peut rester en veille).
+- Aucun secret : `DATABASE_URL` en `sync: false` (demandée par Render),
+  `JWT_ACCESS_SECRET` générée par Render (256 bits en base64 : passe le
+  contrôle d'imprévisibilité de l'API). `EMAIL_PROVIDER=log`,
+  `PUSH_PROVIDER=log`, `LOG_FORMAT=json`.
+- `autoDeployTrigger: 'off'` : pas de commande de pré-déploiement sur l'offre
+  gratuite, donc les migrations s'appliquent depuis le PC avant chaque
+  déploiement manuel.
+- `TRUST_PROXY=1` : le nombre de proxys de Render (Cloudflare devant) n'est
+  pas documenté. 1 est la valeur prudente (jamais contournable) ; test à faire
+  sur le service en ligne (`docs/DEPLOIEMENT.md`, 8.4), validé en local.
+- Validé avec le schéma JSON officiel de Render (et un test négatif : région,
+  offre et déclenchement invalides sont refusés).
+
+### Base Neon
+
+- Hôte en `eu-central-1` (comme Render), connexion directe, PostgreSQL 17.12,
+  PostGIS 3.5.7 disponible (les fonctions utilisées existent en 3.5), base
+  vide, liaison chiffrée (TLS 1.3, certificat vérifié).
+- Le seed ne crée aucun compte (seulement le réseau). Commandes avec
+  `node --env-file=.env.neon` (l'adresse ne passe ni par le shell ni par
+  l'écran) et `pnpm exec` (pour que le seed trouve `tsx`).
+
+### Fichiers
+
+`apps/mobile/app.json`, `render.yaml` (nouveau), `docs/DEPLOIEMENT.md`
+(section 8), `JOURNAL.md`.
+
+### Base Neon : migrations et données (30/12/2026)
+
+- Hôte vérifié avant d'écrire (`migrate status`, lecture seule), puis
+  `migrate deploy` (15 migrations) et seed de démonstration.
+- Comptages dans la base : 24 gouvernorats (1 actif : Mahdia), 14 arrêts (tous
+  avec leur position), 4 lignes (8 sens avec tracé), 372 départs, 0 compte ;
+  `migrate diff` : aucun écart entre le schéma Prisma et la base.
+
+### En ligne : https://buslive-api.onrender.com (30/12/2026)
+
+Service créé avec le Blueprint, sur la branche `feat/deploiement-render` pour
+l'instant (GitHub Actions en panne) : passer sur `main` après la fusion.
+
+- `/api/v1/health` et `/health/ready` : 200 (PostGIS 3.5.7, donc la base
+  Neon) ; lignes (4), arrêts proches (6 autour de Mahdia), prochains passages
+  d'un arrêt (60), détail d'une ligne, `/legal/privacy` : 200.
+- Socket.io : connexion en WebSocket (`wss://`) sur l'espace `/live`, message
+  `vehicles` reçu après `watch:line`.
+- HTTP redirigé vers HTTPS ; HSTS et CSP présents ; pas de `x-powered-by` ;
+  Swagger absent (404) en production. Cloudflare est devant Render
+  (`Server: cloudflare`).
+- **TRUST_PROXY=1 n'est pas contournable** : avec des `X-Forwarded-For`
+  inventés, la limite s'applique (429). Mais deux essais ont donné une limite
+  atteinte à la 7e puis à la 5e requête au lieu de la 6e, alors que l'adresse
+  publique du poste était stable : l'API voit peut-être l'adresse d'un serveur
+  de Cloudflare (valeur trop petite : limite partagée entre utilisateurs), ou
+  un autre appareil du même réseau se connectait. À trancher avec le test
+  8.4 en passant temporairement `TRUST_PROXY` à 2.
+
+### Build preview (préparé, pas lancé)
+
+Commandes dans `docs/DEPLOIEMENT.md`, section 8.6 : `EXPO_PUBLIC_API_URL`
+(adresse Render) et `GOOGLE_MAPS_API_KEY` dans l'environnement `preview`
+d'EAS, puis `eas build --profile preview --platform android`. Vérifié en
+local avec `npx expo config` : configuration résolue avec ces deux variables,
+build refusé sans la clé. Sans `GOOGLE_SERVICES_JSON`, l'enregistrement push
+échoue sans conséquence (erreur interceptée par `PushProvider`).
+
+### Build preview : « Unable to resolve "@buslive/shared" » (30/12/2026)
+
+- **Symptôme** : le build EAS preview échouait à l'étape « Bundle
+  JavaScript ». `main` et `exports` de `@buslive/shared` pointent vers
+  `dist/`, ignoré par git, donc absent du serveur EAS. La CI ne le voyait pas :
+  elle compile `shared` avant `expo export`.
+- **Correctif** : script `eas-build-post-install` dans
+  `apps/mobile/package.json` (`pnpm --filter @buslive/shared run build`).
+  `dist` reste hors de Git.
+- **Pourquoi ce hook** (documentation d'EAS et code de ses outils de build) :
+  - EAS installe à la racine du monorepo (`pnpm install --frozen-lockfile`,
+    dépendances de développement comprises, donc `tsup`) ;
+  - il lance ensuite `eas-build-post-install` depuis `apps/mobile`
+    (`pnpm run …`), puis l'étape « Bundle JavaScript »
+    (`expo export:embed --eager --platform android --dev false`), puis
+    Gradle. L'ordre est le même sur iOS ;
+  - ce bundle est fait à l'avance pour SDK ≥ 52, hors client de
+    développement : donc pour les profils preview et production. Le hook
+    tourne aussi pour development, sans gêne (environ 15 s) ;
+  - c'est ce que la documentation d'EAS sur les monorepos recommande :
+    compiler les autres packages du workspace depuis un script de l'app.
+- **Reproduction** dans une copie clonée propre, sans aucun `dist`, après
+  `pnpm install --frozen-lockfile` :
+  - sans le hook, la commande d'EAS échoue (code 1, même message,
+    `dist/index.cjs` introuvable) ;
+  - après `pnpm run eas-build-post-install` (16 s), elle réussit (code 0,
+    2 115 modules, bundle de 8,6 Mo, 33 fichiers d'images).
+- **CI** : nouveau job `eas-bundle`, en parallèle des autres. Il enchaîne
+  installation, garde-fou (échec si `dist` existe déjà), hook, puis commande
+  d'EAS.
+  - Rejoué en local : garde-fou déclenché si `dist` existe, succès avec le
+    hook, échec `ERR_PNPM_NO_SCRIPT` sans lui.
+  - Durée sur ce PC, à froid : 16 s pour le hook et 100 s pour le bundle.
+    Ajouté dans le job `quality`, il l'aurait rallongé d'autant : le cache
+    de Metro ne sert pas à `expo export`, dont les options diffèrent. En job
+    séparé, la CI ne dure pas plus longtemps, mais consomme quelques minutes
+    d'exécution de plus (installation comprise).
+- Fichiers : `apps/mobile/package.json`, `.github/workflows/ci.yml`,
+  `apps/mobile/README.md`, `docs/DEPLOIEMENT.md` (8.6), `JOURNAL.md`.

@@ -71,6 +71,11 @@
           "defaultChannel": "account"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ed9b1ddb-d2d8-4046-babf-b89d5d08d77f"
+      }
+    }
   }
 }
